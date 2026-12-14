@@ -145,7 +145,8 @@ A wait can return while the worker is still busy or blocked. No report: check `h
   Then check `git -C "$wt" status --porcelain`, `git -C "$wt" diff --stat <base>..<sha>` (only allowed files),
   then run the task's Verify yourself in the worktree. A report is a claim, not proof.
   Also read the diff and probe each Accept criterion: the worker's own tests can pass over real defects.
-- **No report:** `herdr agent read <name> --source recent-unwrapped --lines 40`. An idle agent is not a finished one.
+- **No report:** `herdr agent read <name> --source visible` (it also works while the worker is blocked). An idle agent
+  is not a finished one.
 - **Agent blocked:** show the user the question and the pane. Never answer an approval dialog for them.
 - **Timeout or stalled:** do not resend the prompt. Check `herdr agent get <name>`, then run
   `herdr agent wait <name> --timeout 3600000` in the background.

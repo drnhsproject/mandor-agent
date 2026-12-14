@@ -47,7 +47,8 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 | Koordinator agy | diuji: 1 task, worker omp |
 | Koordinator pi, omp, Codex | belum diuji |
 | File config model | terbaca oleh koordinator agy |
-| Cek SHA report, push worker, port/data per worker | belum diuji |
+| Cek SHA report, push worker, port/data per worker | diuji live: koordinator Claude Code, worker claude dan omp, 2 task |
+| Koordinator tanpa background wake | disimulasikan (kirim tanpa `--wait`), belum diuji di harness aslinya |
 
 ## Batasan
 
