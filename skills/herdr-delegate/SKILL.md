@@ -115,6 +115,8 @@ herdr agent prompt <slug>-t1 "Read .delegate/brief.md and do it." --wait --timeo
 Record task, agent, model, pane, worktree, branch, `base`, port range, data folder and your own pane id in
 the project's `handoffs/<slug>-delegate.md` (create it), so a later session can resume. On resume, read your
 pane id again; if it changed, give each worker the new one in its next prompt.
+For every unfinished task also keep the next action, who does it (coordinator, user or worker) and the event
+that resumes it, plus the provider-error retries already used. Update these before ending each turn.
 
 ## Stop
 
@@ -150,10 +152,22 @@ A wait can return while the worker is still busy or blocked. No report: check `h
 - **Agent blocked:** show the user the question and the pane. Never answer an approval dialog for them.
 - **Timeout or stalled:** do not resend the prompt. Check `herdr agent get <name>`, then run
   `herdr agent wait <name> --timeout 3600000` in the background.
+- **Temporary provider error** (overloaded, rate limit, network) has stopped the worker: prompt `continue` in
+  the same pane, not the original task, again in the background (without `--wait` when there is no background
+  wake, see Stop), at most 2 times, then ask the user. A used-up quota is not temporary:
+  follow the model list in Propose. Never change the model without telling the user. An approval dialog is not a
+  provider error. When unsure which it is, ask.
 - **Fix needed:** prompt the same worker with the specific defect, again in the background.
   Before this or any other new prompt to the same worker, remove its old report: `rm -f "${wt:?}/.delegate/report.md"`,
   with `wt` set again from the handoff note.
   After 2 failed rounds, stop and ask the user.
+
+**A stuck task** (`BLOCKED` report, blocked agent, or a failure you cannot clear) does not stop the run.
+Before ending the turn, give each one an outcome: prompted again, or waiting on the user with the exact
+question. Dispatch queued tasks that are independent of it (no dependency on it, no shared files); a stuck
+task does not count against `maxWorkers` while it is stuck, and keeps its port range and data folder. Before
+prompting it again, wait for a free slot; a worker the user unblocks in its pane may run above the limit, so
+say so. Do it yourself only when the user says so.
 
 A task that depends on this one is dispatched only after integration. Its base must contain that work,
 which needs a commit: ask the user before committing.
