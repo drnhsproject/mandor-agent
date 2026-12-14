@@ -19,7 +19,7 @@ agy menolak membaca skill yang ditaut ke luar `~/.gemini` (`hardcoded system pro
 **salin** foldernya, dan salin ulang setiap skill berubah:
 
     mkdir -p ~/.gemini/config/skills/herdr-delegate
-    cp skills/herdr-delegate/SKILL.md ~/.gemini/config/skills/herdr-delegate/
+    cp -R skills/herdr-delegate/. ~/.gemini/config/skills/herdr-delegate/
 
 ## Pilih model
 
@@ -34,7 +34,10 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 1. Buat plan, misalnya `/smart-plan <fitur>`.
 2. `/herdr-delegate <path-plan>`, atau minta `smart-implement` dengan delegasi `herdr-delegate`.
 3. Pilih agent tiap task, pilih mode izin, lalu setujui.
-4. Koordinator berhenti, bangun saat worker selesai, memverifikasi, dan menggabungkan hasil.
+4. Koordinator berhenti. `scripts/watch.sh` menunggu di background tanpa token, dan membangunkannya hanya saat
+   report ada, worker tertahan izin, idle 10 menit tanpa report, pane hilang, atau sudah 60 menit.
+   Sesudah bangun ia memverifikasi, menggabungkan hasil, lalu menutup pane tugas yang selesai.
+   Worktree dan branch tetap ada.
 5. Commit dilakukan hanya kalau kamu minta. Review dengan `/smart-qa <plan>`.
 
 ## Status pengujian
@@ -49,13 +52,15 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 | Task mentok, langkah lanjut di handoff, ulang saat provider error | belum diuji |
 | File config model | terbaca oleh koordinator agy |
 | Cek SHA report, push worker, port/data per worker | diuji live: koordinator Claude Code, worker claude dan omp, 2 task |
+| Tunggu lewat `watch.sh` | diuji dengan `herdr` tiruan (`bash tests/watch_test.sh`), belum diuji live |
+| Tutup pane otomatis | belum diuji |
 | Koordinator tanpa background wake | disimulasikan (kirim tanpa `--wait`), belum diuji di harness aslinya |
 
 ## Batasan
 
-- Worker sering berhenti meminta izin; setujui di pane-nya. Koordinator tidak selalu bangun saat worker tertahan.
-- Worker mengirim push `BLOCKED` ke pane koordinator, juga `READY <sha>` bila harness tidak bisa bangun sendiri. Worker yang tertahan di dialog izin tidak bisa mengirimnya,
-  dan perintah push sendiri bisa memunculkan dialog izin.
+- Worker sering berhenti meminta izin; setujui di pane-nya. Koordinator bangun bila Herdr menandai worker `blocked`, atau sesudah 10 menit idle.
+- Worker mengirim push `BLOCKED` atau `READY <sha>` ke pane koordinator hanya bila harness tidak bisa bangun sendiri.
+  Worker yang tertahan di dialog izin tidak bisa mengirimnya, dan perintah push sendiri bisa memunculkan dialog izin.
 - Push bisa tercampur dengan teks yang sedang kamu ketik di pane koordinator.
 - Pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui ("commit t1").
 - opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah.
