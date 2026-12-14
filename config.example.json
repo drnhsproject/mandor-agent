@@ -1,0 +1,7 @@
+{
+  "maxWorkers": 2,
+  "agents": {
+    "claude": { "light": ["haiku"], "normal": ["sonnet"], "risky": ["opus"] },
+    "agy": { "normal": ["claude-sonnet-5-5-medium"], "risky": ["claude-opus-5-5-high"] }
+  }
+}

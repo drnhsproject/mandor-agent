@@ -1,0 +1,56 @@
+# herdr-delegate
+
+Claude Code merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau `opencode` di Herdr yang mengerjakan.
+
+## Butuh
+
+- Sesi koordinator di dalam Herdr, project git, dan plan atau spec tertulis.
+- CLI worker yang dipakai sudah terpasang dan login.
+
+## Pasang
+
+Claude Code:
+
+    ln -s ~/Sites/Learning/ai-skill/herdr-delegate/skills/herdr-delegate ~/.claude/skills/herdr-delegate
+
+Harness lain: taut folder yang sama ke `~/.agents/skills/` (omp, Codex), `~/.gemini/config/skills/` (agy),
+atau `~/.pi/agent/skills/` (pi).
+
+## Pilih model
+
+    mkdir -p ~/.config/herdr-delegate
+    cp config.example.json ~/.config/herdr-delegate/config.json
+
+Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit,
+dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
+
+## Pakai
+
+1. Buat plan, misalnya `/smart-plan <fitur>`.
+2. `/herdr-delegate <path-plan>`, atau minta `smart-implement` dengan delegasi `herdr-delegate`.
+3. Pilih agent tiap task, pilih mode izin, lalu setujui.
+4. Koordinator berhenti, bangun saat worker selesai, memverifikasi, dan menggabungkan hasil.
+5. Commit dilakukan hanya kalau kamu minta. Review dengan `/smart-qa <plan>`.
+
+## Status pengujian
+
+| Bagian | Status |
+|---|---|
+| Koordinator Claude Code | diuji di satu project, 3 task |
+| Worker agy, omp, claude | masing-masing satu task selesai |
+| Worker pi, opencode | belum diuji |
+| Koordinator selain Claude Code | belum diuji |
+| File config model | belum diuji |
+
+## Batasan
+
+- Worker sering berhenti meminta izin; setujui di pane-nya. Koordinator tidak selalu bangun saat worker tertahan.
+- opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah.
+- Hemat token hanya saat menunggu. Setiap bangun, koordinator membaca ulang konteksnya.
+- Tes worker yang lulus belum berarti benar; koordinator tetap membaca diff.
+- Sesi koordinator harus tetap terbuka.
+
+## Sumber
+
+Diadaptasi dari skill `herdr-orchestration` (workshop GDG Jakarta, `RaihanParl/gdg-jakarta-agent-orchestration`).
+Repositori sumber tidak mencantumkan lisensi; minta izin sebelum dipublikasikan.
