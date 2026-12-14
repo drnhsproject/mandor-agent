@@ -47,10 +47,15 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 | Koordinator agy | diuji: 1 task, worker omp |
 | Koordinator pi, omp, Codex | belum diuji |
 | File config model | terbaca oleh koordinator agy |
+| Cek SHA report, push worker, port/data per worker | belum diuji |
 
 ## Batasan
 
 - Worker sering berhenti meminta izin; setujui di pane-nya. Koordinator tidak selalu bangun saat worker tertahan.
+- Worker mengirim push `BLOCKED` ke pane koordinator, juga `READY <sha>` bila harness tidak bisa bangun sendiri. Worker yang tertahan di dialog izin tidak bisa mengirimnya,
+  dan perintah push sendiri bisa memunculkan dialog izin.
+- Push bisa tercampur dengan teks yang sedang kamu ketik di pane koordinator.
+- Pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui ("commit t1").
 - opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah.
 - Hemat token hanya saat menunggu. Setiap bangun, koordinator membaca ulang konteksnya.
 - Tes worker yang lulus belum berarti benar; koordinator tetap membaca diff.
