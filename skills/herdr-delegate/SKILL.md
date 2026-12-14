@@ -122,7 +122,7 @@ bash <skill>/scripts/watch.sh <slug>-t1 "${wt:?}/.delegate/report.md"
 ```
 
 `watch.sh` polls in the shell, so waiting costs no tokens. It ends with one line: `REPORT`, `BLOCKED <seq>`,
-`STUCK` (idle for 10 minutes without a report), `GONE` (agent not found) or `TIMEOUT` (60 minutes).
+`STUCK` (idle for 10 minutes without a report; `BLOCKED` needs a block that lasts 30 seconds), `GONE` (agent not found) or `TIMEOUT` (60 minutes).
 A change of agent state alone does not end it. To wait again without a new prompt, set `wt` again and run
 only the last line.
 

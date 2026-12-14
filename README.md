@@ -35,7 +35,7 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 2. `/herdr-delegate <path-plan>`, atau minta `smart-implement` dengan delegasi `herdr-delegate`.
 3. Pilih agent tiap task, pilih mode izin, lalu setujui.
 4. Koordinator berhenti. `scripts/watch.sh` menunggu di background tanpa token, dan membangunkannya hanya saat
-   report ada, worker tertahan izin, idle 10 menit tanpa report, pane hilang, atau sudah 60 menit.
+   report ada, worker tertahan izin selama 30 detik, idle 10 menit tanpa report, pane hilang, atau sudah 60 menit.
    Sesudah bangun ia memverifikasi, menggabungkan hasil, lalu menutup pane tugas yang selesai.
    Worktree dan branch tetap ada.
 5. Commit dilakukan hanya kalau kamu minta. Review dengan `/smart-qa <plan>`.
