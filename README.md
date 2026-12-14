@@ -13,8 +13,13 @@ Claude Code:
 
     ln -s ~/Sites/Learning/ai-skill/herdr-delegate/skills/herdr-delegate ~/.claude/skills/herdr-delegate
 
-Harness lain: taut folder yang sama ke `~/.agents/skills/` (omp, Codex), `~/.gemini/config/skills/` (agy),
-atau `~/.pi/agent/skills/` (pi).
+Harness lain: taut folder yang sama ke `~/.agents/skills/` (omp, Codex) atau `~/.pi/agent/skills/` (pi).
+
+agy menolak membaca skill yang ditaut ke luar `~/.gemini` (`hardcoded system protection boundary`), jadi
+**salin** foldernya, dan salin ulang setiap skill berubah:
+
+    mkdir -p ~/.gemini/config/skills/herdr-delegate
+    cp skills/herdr-delegate/SKILL.md ~/.gemini/config/skills/herdr-delegate/
 
 ## Pilih model
 
@@ -37,10 +42,11 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 | Bagian | Status |
 |---|---|
 | Koordinator Claude Code | diuji di satu project, 3 task |
-| Worker agy, omp, claude | masing-masing satu task selesai |
+| Worker agy, omp, claude | berhasil |
 | Worker pi, opencode | belum diuji |
-| Koordinator selain Claude Code | belum diuji |
-| File config model | belum diuji |
+| Koordinator agy | diuji: 1 task, worker omp |
+| Koordinator pi, omp, Codex | belum diuji |
+| File config model | terbaca oleh koordinator agy |
 
 ## Batasan
 
