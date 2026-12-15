@@ -29,11 +29,18 @@ agy menolak membaca skill yang ditaut ke luar `~/.gemini` (`hardcoded system pro
 Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit,
 dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
 
+Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CLI tersebut (misalnya `agy models`).
+
 ## Pakai
 
 1. Buat plan, misalnya `/smart-plan <fitur>`.
 2. `/herdr-delegate <path-plan>`, atau minta `smart-implement` dengan delegasi `herdr-delegate`.
-3. Pilih agent tiap task, pilih mode izin, lalu setujui.
+3. Pilih model sekali untuk seluruh run, lalu bisa diubah per task:
+   - **Tetap** (model sesi koordinator), **Turun**, **Naik**, atau **Harness lain**.
+   - Rekomendasi mengikuti kesulitan: task mekanis Turun, task biasa Tetap, task berisiko Naik.
+
+   Pilih mode: **auto** (rekomendasi) atau **accept-edits**, lalu setujui.
+   Model atau mode yang sudah disebut di perintah tidak ditanyakan lagi.
 4. Koordinator berhenti. `scripts/watch.sh` menunggu di background tanpa token, dan membangunkannya hanya saat
    report ada, worker tertahan izin selama 30 detik, idle 10 menit tanpa report, pane hilang, atau sudah 60 menit.
    Sesudah bangun ia memverifikasi, menggabungkan hasil, lalu menutup pane tugas yang selesai.
@@ -54,6 +61,7 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
 | Cek SHA report, push worker, port/data per worker | diuji live: koordinator Claude Code, worker claude dan omp, 2 task |
 | Tunggu lewat `watch.sh` | diuji dengan `herdr` tiruan (`bash tests/watch_test.sh`), belum diuji live |
 | Tutup pane otomatis | belum diuji |
+| Pilihan model dan mode auto | belum diuji |
 | Koordinator tanpa background wake | disimulasikan (kirim tanpa `--wait`), belum diuji di harness aslinya |
 
 ## Batasan
@@ -63,7 +71,11 @@ dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, sk
   Worker yang tertahan di dialog izin tidak bisa mengirimnya, dan perintah push sendiri bisa memunculkan dialog izin.
 - Push bisa tercampur dengan teks yang sedang kamu ketik di pane koordinator.
 - Pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui ("commit t1").
-- opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah.
+- opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah. pi tidak punya prompt izin.
+  Keduanya diberi peringatan sebelum dipakai.
+- omp tidak punya mode auto; yang dipakai `--approval-mode write`, dan kamu diberi tahu.
+- Mode auto membuat worker menjalankan perintah tanpa bertanya. Brief melarang perintah perusak data,
+  tetapi itu hanya instruksi. Git worktree bukan sandbox.
 - Hemat token hanya saat menunggu. Setiap bangun, koordinator membaca ulang konteksnya.
 - Tes worker yang lulus belum berarti benar; koordinator tetap membaca diff.
 - Sesi koordinator harus tetap terbuka.

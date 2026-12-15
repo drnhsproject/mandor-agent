@@ -25,10 +25,10 @@ id that is not in the output: `agy models` · `pi --list-models` · `omp models`
 claude takes the aliases `haiku`, `sonnet`, `opus`.
 
 **The user chooses first.** Show the tasks (files, parallel or after which task) and the available
-agents, and ask who does each one. An agent or model the user already named is final. A task may also be
-done by the coordinator itself. Suggest only for the tasks the user leaves open.
+agents, and offer the Model options below. An agent or model the user already named is final. A task may also be
+done by the coordinator itself. Suggest only for what the user leaves open.
 
-**Model choices come from the user's local file** `~/.config/herdr-delegate/config.json` (format:
+**Models for Other harness come from the user's local file** `~/.config/herdr-delegate/config.json` (format:
 `config.example.json` in this skill's repository):
 
     { "maxWorkers": 2, "agents": { "<agent>": { "light": [...], "normal": [...], "risky": [...] } } }
@@ -42,22 +42,51 @@ No config file: ask which agents and models to use, then offer to save the answe
 only when the user says yes. Never put keys or tokens in it. An explicit choice in the current request
 overrides the file for this run.
 
-- A listed model can still be refused by its provider. Show the error.
+**Model options**, asked once for the whole run. Read your own current model id (your harness states it).
 
-Show one table: task, files, agent, model, chosen by (user or suggestion), order. Run tasks in parallel
+- **Keep:** that model on your own harness. Pass your full current model id when the CLI accepts it
+  (claude `--model` takes a full name, although no list shows it).
+- **Down / Up:** the next weaker / stronger model of the same family in your harness's model list. claude:
+  `haiku` < `sonnet` < `opus` < `fable`. Others: the tier order in the listed ids, else the config lists
+  `light` < `normal` < `risky`, else ask.
+- **Other harness:** each other installed worker CLI, with the first config entry for the task's difficulty
+  that its model list shows. None: show its list and ask.
+- Offer only what exists: no Down at the bottom, no Up at the top, no Other harness without another worker CLI.
+  Your harness is not a worker CLI (for example Codex), or you do not know your model: offer only Other
+  harness, and in the second case ask which model you are once.
+- Recommend per task by difficulty: `light` -> Down, `normal` -> Keep, `risky` -> Up. When that option does
+  not exist, recommend Keep, or ask if there is no Keep.
+- A model or harness named in the request is final; do not ask it again. A named harness without a model
+  takes its config entry.
+
+A listed model can still be refused by its provider. Show the error. For a refused Keep, Down or Up model,
+ask which option to use instead.
+
+Show one table: task, files, agent, model, recommended, mode, chosen by (user or suggestion), order. The
+user may change the model or mode of any row. Run tasks in parallel
 only when their files do not overlap and neither depends on the other. At most `maxWorkers` at once (2 when not set).
 
 ## Approve
 
-Wait for the user's go. They may change any agent or model. Ask at the same time how workers handle
-permission prompts:
+Wait for the user's go. They may change any agent, model or mode. Ask the **mode** at the same time, once
+for the run (how workers handle permission prompts). A mode named in the request is not asked.
 
-- **Edits only (default):** `claude -- --permission-mode acceptEdits`, `agy -- --mode accept-edits`,
-  `omp -- --approval-mode write`. A worker may stop as `blocked` on a command; the user answers it in that pane.
-- **opencode** does not ask before edits or commands unless its own config says so. Say this when
-  proposing it, and use it only if the user accepts.
-- **Skip all prompts:** only when the user chooses it in this run. Read the CLI's `--help` for the flag.
-  Say that a git worktree is not a sandbox.
+| Worker | **auto (recommended)** | accept-edits |
+|---|---|---|
+| claude | `-- --permission-mode auto` | `-- --permission-mode acceptEdits` |
+| agy | `-- --mode auto` | `-- --mode accept-edits` |
+| omp | no auto mode: `-- --approval-mode write` | `-- --approval-mode write` |
+
+- A worker may stop as `blocked` on a command; the user answers it in that pane.
+- **omp** with auto chosen: tell the user before the go that it runs with `write` instead.
+- **pi** and **opencode** have neither mode. pi has no approval prompts. opencode asks only if its own config
+  says so; never pass `opencode --auto` as the auto mode. Warn before the go and use them only if the user accepts.
+- **Skip all prompts** is not auto: never recommend it, use it only when the user chooses it in this run.
+  Read the CLI's `--help` for the flag. Say that a git worktree is not a sandbox.
+- The CLI rejects the mode flag: show the error and offer accept-edits.
+- claude without auto for its model or account (Haiku 4.5, for example) starts in Manual without an error.
+  After starting a claude worker in auto, and before its brief, read its pane
+  (`herdr agent read <name> --source visible`). No auto mode shown: tell the user and offer accept-edits.
 
 The go authorizes local worktrees, `delegate/*` branches and worker commits on those branches.
 Nothing else: no push, merge, deploy, or commit on the user's branch.
@@ -97,6 +126,9 @@ Write `$wt/.delegate/brief.md`, self-contained (the worker knows nothing of this
 - Create and edit files with the file-edit tool, not shell redirection, so edit approval applies.
 - Work only in this worktree. Run the Verify command. Commit only your files by explicit path, never `.delegate/`.
   No `git push`, no extra agents.
+- Never run a data-destroying command (database reset, wipe, drop or truncate, `rm -rf` on data,
+  `git reset --hard`, `git clean -fd`, force-push, removing a container that holds data). If the task needs
+  one, do not run it; write `BLOCKED` and the command in the report.
 - Always write `.delegate/report.md` when done or stuck: `READY` or `BLOCKED`, commit SHA, changed files,
   the Verify command with its real outcome, anything found outside the task.
 
@@ -126,7 +158,7 @@ bash <skill>/scripts/watch.sh <slug>-t1 "${wt:?}/.delegate/report.md"
 A change of agent state alone does not end it. To wait again without a new prompt, set `wt` again and run
 only the last line.
 
-Record task, agent, model, pane, worktree, branch, `base`, port range, data folder and your own pane id in
+Record task, agent, model, mode, pane, worktree, branch, `base`, port range, data folder and your own pane id in
 the project's `handoffs/<slug>-delegate.md` (create it), so a later session can resume. On resume, read your
 pane id again; if it changed, give each worker the new one in its next prompt.
 With a background wake, a resumed session has no watcher running: start its watcher again for each worker
@@ -215,7 +247,8 @@ user asks.
 
 A new task always gets a new worker. Prompt an existing worker again only for its own task. A defect found
 after the pane closed goes to a new worker in that task's existing worktree (the one exception to the
-"path already exists" rule). The new worker knows nothing, so begin its `fix.md` with "Read
+"path already exists" rule). Start it with the
+recorded model and mode. The new worker knows nothing, so begin its `fix.md` with "Read
 .delegate/brief.md first; its rules still apply.", then the defect. The integrated sha is then its `base`, so apply only
 `git diff --binary <integrated sha> <new sha>`.
 
