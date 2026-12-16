@@ -53,8 +53,9 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
 |---|---|
 | Koordinator Claude Code | diuji di satu project, 3 task |
 | Worker agy, omp, claude | berhasil |
-| Worker pi, opencode | belum diuji |
-| Gagal saat start worker (opencode tanpa `--model`, pilihan sesudah gagal) | belum diuji |
+| Worker opencode | berhasil: 1 task (FizzBuzz), 2026-12-16; dimulai tanpa `--model`, model lewat `opencode.json` |
+| Worker pi | belum diuji |
+| Pilihan sesudah `agent start` gagal (coba lagi, worker lain, koordinator) | belum diuji |
 | Koordinator agy | diuji: 1 task, worker omp |
 | Koordinator pi, omp, Codex | belum diuji |
 | Task mentok, langkah lanjut di handoff, ulang saat provider error | belum diuji |
@@ -74,7 +75,7 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
 - Pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui ("commit t1").
 - opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah. pi tidak punya prompt izin.
 - opencode menolak `--model` (`Unrecognized flag: --model`; `agent start` lalu timeout). Skill menjalankannya tanpa argumen
-  dan memilih model lewat `opencode.json` di worktree (file proyek yang sudah ada tidak ditimpa; kamu ditanya). Prompt pertama sesudah start bisa macet sekali (`agent_prompt_stalled`).
+  dan memilih model lewat `opencode.json` di worktree (file proyek yang sudah ada tidak ditimpa; kamu ditanya). Prompt pertama bisa mengembalikan `agent_prompt_stalled` padahal teksnya sampai; jangan dikirim ulang, cukup tunggu report.
 - Bila `agent start` gagal juga sesudah satu kali ulang, koordinator menampilkan error dan kamu memilih: coba lagi, worker lain,
   atau koordinator sendiri. Worker tidak diganti diam-diam; pengganti memakai worktree yang sama.
   Keduanya diberi peringatan sebelum dipakai.

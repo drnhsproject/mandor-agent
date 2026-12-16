@@ -107,8 +107,8 @@ herdr agent start <slug>-t1 --kind <agy|claude|pi|omp|opencode> --pane <pane-id>
 **opencode** rejects `--model` (`Unrecognized flag: --model`, and `agent start` then times out). Start it with no
 arguments, and choose the model before that in `$wt/opencode.json`: `{"model": "<provider/model>"}`. Never commit that file. If `$wt/opencode.json` or `opencode.jsonc` already exists, do not overwrite it: ask the user
 how to choose the model.
-Its first prompt right after start can stall (`agent_prompt_stalled`, the pane idle with an empty input):
-run the Dispatch command again once.
+Its first prompt can return `agent_prompt_stalled` although the text arrived and the worker works on it (seen live
+2026-12-16). Do not send it again: follow `PROMPT_FAILED` under Collect, which starts `watch.sh` alone.
 
 A path or branch that already exists: stop and report it; never reuse or delete it.
 A fresh worktree has no installed dependencies; put the install command in the brief.
