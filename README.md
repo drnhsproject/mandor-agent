@@ -54,6 +54,7 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
 | Koordinator Claude Code | diuji di satu project, 3 task |
 | Worker agy, omp, claude | berhasil |
 | Worker pi, opencode | belum diuji |
+| Gagal saat start worker (opencode tanpa `--model`, pilihan sesudah gagal) | belum diuji |
 | Koordinator agy | diuji: 1 task, worker omp |
 | Koordinator pi, omp, Codex | belum diuji |
 | Task mentok, langkah lanjut di handoff, ulang saat provider error | belum diuji |
@@ -72,6 +73,10 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
 - Push bisa tercampur dengan teks yang sedang kamu ketik di pane koordinator.
 - Pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui ("commit t1").
 - opencode secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah. pi tidak punya prompt izin.
+- opencode menolak `--model` (`Unrecognized flag: --model`; `agent start` lalu timeout). Skill menjalankannya tanpa argumen
+  dan memilih model lewat `opencode.json` di worktree (file proyek yang sudah ada tidak ditimpa; kamu ditanya). Prompt pertama sesudah start bisa macet sekali (`agent_prompt_stalled`).
+- Bila `agent start` gagal juga sesudah satu kali ulang, koordinator menampilkan error dan kamu memilih: coba lagi, worker lain,
+  atau koordinator sendiri. Worker tidak diganti diam-diam; pengganti memakai worktree yang sama.
   Keduanya diberi peringatan sebelum dipakai.
 - omp tidak punya mode auto; yang dipakai `--approval-mode write`, dan kamu diberi tahu.
 - Mode auto membuat worker menjalankan perintah tanpa bertanya. Brief melarang perintah perusak data,

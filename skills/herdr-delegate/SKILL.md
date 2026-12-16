@@ -104,6 +104,12 @@ herdr pane split --current --direction right --cwd "$wt" --no-focus   # id: .res
 herdr agent start <slug>-t1 --kind <agy|claude|pi|omp|opencode> --pane <pane-id> -- --model <model> <permission args>
 ```
 
+**opencode** rejects `--model` (`Unrecognized flag: --model`, and `agent start` then times out). Start it with no
+arguments, and choose the model before that in `$wt/opencode.json`: `{"model": "<provider/model>"}`. Never commit that file. If `$wt/opencode.json` or `opencode.jsonc` already exists, do not overwrite it: ask the user
+how to choose the model.
+Its first prompt right after start can stall (`agent_prompt_stalled`, the pane idle with an empty input):
+run the Dispatch command again once.
+
 A path or branch that already exists: stop and report it; never reuse or delete it.
 A fresh worktree has no installed dependencies; put the install command in the brief.
 
@@ -112,6 +118,10 @@ that pane, run `herdr agent wait <name> --until idle --until done` in the backgr
 
 A new pane may still be running shell startup (an update prompt can swallow typed characters). If
 `agent start` times out, read the pane, clear the line with `herdr pane send-keys <pane> ctrl+c`, retry once.
+If the retry fails too, or `agent start` fails for another reason, show the error and the visible pane, then ask
+the user to choose: retry, another worker (from Propose), or the coordinator itself. Never switch worker or model
+silently. A replacement worker reuses the task's worktree and branch once `git status --porcelain` is checked: the
+one exception, with the one under "Integrate", to the existing-path rule above.
 
 Read your own pane id, for the handoff note and the push rule: `herdr pane current --current` (`.result.pane.pane_id`).
 
