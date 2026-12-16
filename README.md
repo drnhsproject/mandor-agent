@@ -45,6 +45,10 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
    report ada, worker tertahan izin selama 30 detik, idle 10 menit tanpa report, pane hilang, atau sudah 60 menit.
    Sesudah bangun ia memverifikasi, menggabungkan hasil, lalu menutup pane tugas yang selesai.
    Worktree dan branch tetap ada.
+   **Skill hint**: brief task UI atau slicing desain menyarankan `reka-rupa`, task dokumentasi bisnis menyarankan
+   `sastrakara`, hanya bila skill itu terpasang di harness worker. Aturan brief tetap menang atas skill, dan
+   `smart-implement` tidak pernah disarankan ke worker. Tambah baris di tabel `### Skill hint` pada `SKILL.md`
+   untuk skill lain.
 5. Commit dilakukan hanya kalau kamu minta. Review dengan `/smart-qa <plan>`.
 
 ## Status pengujian

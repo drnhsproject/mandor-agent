@@ -141,6 +141,7 @@ Write `$wt/.delegate/brief.md`, self-contained (the worker knows nothing of this
   one, do not run it; write `BLOCKED` and the command in the report.
 - Always write `.delegate/report.md` when done or stuck: `READY` or `BLOCKED`, commit SHA, changed files,
   the Verify command with its real outcome, anything found outside the task.
+- Optional skill line, one at most (see Skill hint).
 
 With a background wake the brief has no push rule: `watch.sh` sees the report and a blocked worker, so a push
 would only wake you twice. Only when your harness has no background wake (see Stop), add this rule to the
@@ -149,7 +150,25 @@ brief, with your pane id and the task filled in: "After writing the report: if i
 `herdr agent prompt <coordinator-pane> "delegate <slug>-t1 READY <sha>"`. Use no `--wait`, and do not retry
 a failed push."
 
-Then run this as a **background** command, one per worker (in Claude Code: `run_in_background: true`).
+### Skill hint
+
+Match the task to one row. The line goes into the brief as its optional skill line.
+
+| Kind of task | Skill |
+|---|---|
+| UI design or slicing a design | reka-rupa |
+| Business documentation | sastrakara |
+
+Line to write, with the skill's name filled in: "If the skill `<name>` is installed in your harness, use it for
+this task; if it is not, carry on without it. All rules of this brief win over the skill:
+its files, ports and data folder, work only in this worktree, no push, no extra agents, the data-destroying ban and
+the report. Do not wait for an answer: if the skill needs a decision, decide from the brief or write BLOCKED." A task with no matching row means no skill line.
+
+Never suggest smart-implement to a worker; it edits the plan, starts reviewers and commits, which the brief forbids.
+A worker that lacks the skill is not a failure: do not mark it failed or blocked, and do not retry it for that.
+To suggest another skill, add a row to the table.
+
+With the brief written, run this as a **background** command, one per worker (in Claude Code: `run_in_background: true`).
 It is the only way to send a worker a prompt and wait: use it for the brief, a fix and a retry, and remove
 the old report first. `<skill>` is the folder of this `SKILL.md`; set `wt` again.
 The prompt text is always a fixed sentence: the one below, `Read .delegate/fix.md and do it.` or `continue`.
