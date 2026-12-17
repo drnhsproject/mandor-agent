@@ -1,6 +1,6 @@
-# herdr-delegate
+# mandor-agent
 
-Claude Code merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau `opencode` di Herdr yang mengerjakan.
+Koordinator merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau `opencode` di Herdr, `tmux`, atau shell biasa yang mengerjakan.
 
 ## Butuh
 
@@ -12,20 +12,20 @@ Claude Code merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau
 
 Claude Code:
 
-    ln -s ~/Sites/Learning/ai-skill/herdr-delegate/skills/herdr-delegate ~/.claude/skills/herdr-delegate
+    ln -s ~/Sites/Learning/ai-skill/mandor-agent/skills/mandor-agent ~/.claude/skills/mandor-agent
 
 Harness lain: taut folder yang sama ke `~/.agents/skills/` (omp, Codex) atau `~/.pi/agent/skills/` (pi).
 
 agy menolak membaca skill yang ditaut ke luar `~/.gemini` (`hardcoded system protection boundary`), jadi
 **salin** foldernya, dan salin ulang setiap skill berubah:
 
-    mkdir -p ~/.gemini/config/skills/herdr-delegate
-    cp -R skills/herdr-delegate/. ~/.gemini/config/skills/herdr-delegate/
+    mkdir -p ~/.gemini/config/skills/mandor-agent
+    cp -R skills/mandor-agent/. ~/.gemini/config/skills/mandor-agent/
 
 ## Pilih model
 
-    mkdir -p ~/.config/herdr-delegate
-    cp config.example.json ~/.config/herdr-delegate/config.json
+    mkdir -p ~/.config/mandor-agent
+    cp config.example.json ~/.config/mandor-agent/config.json
 
 Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit,
 dipakai berikutnya. Opsional: isi `"backend": "auto"` (atau paksa `"hc"`, `"herdr"`, `"tmux"`, `"shell"`). Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
@@ -35,7 +35,7 @@ Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CL
 ## Pakai
 
 1. Buat plan, misalnya `/smart-plan <fitur>`.
-2. `/herdr-delegate <path-plan>`, atau minta `smart-implement` dengan delegasi `herdr-delegate`.
+2. `/mandor-agent <path-plan>`, atau minta `smart-implement` dengan delegasi `mandor-agent`.
 3. Pilih model sekali untuk seluruh run, lalu bisa diubah per task:
    - **Tetap** (model sesi koordinator), **Turun**, **Naik**, atau **Harness lain**.
    - Rekomendasi mengikuti kesulitan: task mekanis Turun, task biasa Tetap, task berisiko Naik.

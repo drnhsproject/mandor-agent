@@ -1,9 +1,9 @@
 ---
-name: herdr-delegate
-description: Delegates the tasks of a saved plan or spec to coding-agent workers (agy, claude, pi, omp, opencode) in Herdr panes and isolated git worktrees, suggests a model per task, then ends the turn so the coordinator spends no tokens while workers run, and reviews the result when woken. Use when the user says /herdr-delegate, or asks to delegate, hand off, or parallelise plan tasks to Herdr workers, alone or together with smart-implement. Not for plain pane control (use herdr), and not for work with no written plan or spec.
+name: mandor-agent
+description: Delegates the tasks of a saved plan or spec to coding-agent workers (agy, claude, pi, omp, opencode) across Herdr, tmux, or plain shell in isolated git worktrees, suggests a model per task, then ends the turn so the coordinator spends no tokens while workers run, and reviews the result when woken. Use when the user says /mandor-agent, or asks to delegate, hand off, or parallelise plan tasks to coding-agent workers, alone or together with smart-implement. Not for plain pane control, and not for work with no written plan or spec.
 ---
 
-# herdr-delegate
+# mandor-agent
 
 You are the coordinator: you delegate, wait without spending tokens, verify and review.
 Workers write the code. Flow: **Check -> Propose -> Approve -> Dispatch -> Stop -> Collect -> Integrate -> QA.**
@@ -28,7 +28,7 @@ claude takes the aliases `haiku`, `sonnet`, `opus`.
 agents, and offer the Model options below. An agent or model the user already named is final. A task may also be
 done by the coordinator itself. Suggest only for what the user leaves open.
 
-**Models for Other harness come from the user's local file** `~/.config/herdr-delegate/config.json` (format:
+**Models for Other harness come from the user's local file** `~/.config/mandor-agent/config.json` (format:
 `config.example.json` in this skill's repository):
 
     { "maxWorkers": 2, "agents": { "<agent>": { "light": [...], "normal": [...], "risky": [...] } } }

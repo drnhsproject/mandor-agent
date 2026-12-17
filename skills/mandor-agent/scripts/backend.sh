@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Unified backend adapter for herdr-delegate.
+# Unified backend adapter for mandor-agent.
 # Supports: detect, self-id, start, prompt, status, read, keys, close.
 set -euo pipefail
 
-CONFIG_PATH="${DELEGATE_CONFIG:-${HOME}/.config/herdr-delegate/config.json}"
-STATE_DIR="${DELEGATE_STATE_DIR:-${HOME}/.local/state/herdr-delegate}"
+CONFIG_PATH="${DELEGATE_CONFIG:-${HOME}/.config/mandor-agent/config.json}"
+STATE_DIR="${DELEGATE_STATE_DIR:-${HOME}/.local/state/mandor-agent}"
 
 die() { echo "backend error: $*" >&2; exit 1; }
 
@@ -178,9 +178,9 @@ hc_close() {
 
 tmux_session() {
   if [ -n "${TMUX:-}" ]; then
-    tmux display-message -p '#S' 2>/dev/null || echo "${DELEGATE_TMUX_SESSION:-herdr-delegate}"
+    tmux display-message -p '#S' 2>/dev/null || echo "${DELEGATE_TMUX_SESSION:-mandor-agent}"
   else
-    echo "${DELEGATE_TMUX_SESSION:-herdr-delegate}"
+    echo "${DELEGATE_TMUX_SESSION:-mandor-agent}"
   fi
 }
 
