@@ -7,6 +7,8 @@
 agent=${1:?agent name} report=${2:?report path}
 stuck=${3:-600} max=${4:-3600} poll=${5:-10} blocked_after=${6:-30}
 skip_blocked=${SKIP_BLOCKED:-}
+script_dir=$(cd "$(dirname "$0")" && pwd)
+backend_sh="$script_dir/backend.sh"
 start=$(date +%s)
 idle_since='' blocked_since='' size='' misses=0
 
@@ -22,14 +24,13 @@ while :; do
     sleep "$poll"
     continue
   fi
-  if out=$(herdr agent get "$agent" 2>/dev/null); then
+  if out=$(bash "$backend_sh" status "$agent" 2>/dev/null); then
     misses=0
-    status=$(sed -n 's/.*"agent_status":"\([a-z]*\)".*/\1/p' <<<"$out")
+    read -r status seq <<<"$out"
     [ "$status" = blocked ] || blocked_since=''
     case $status in
       blocked)
         idle_since=''
-        seq=$(sed -n 's/.*"state_change_seq":\([0-9]*\).*/\1/p' <<<"$out")
         : "${blocked_since:=$now}"
         if [ -z "$seq" ] || [ "$seq" != "$skip_blocked" ]; then
           [ $((now - blocked_since)) -ge "$blocked_after" ] && finish "BLOCKED $seq"

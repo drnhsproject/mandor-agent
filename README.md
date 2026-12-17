@@ -4,7 +4,8 @@ Claude Code merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau
 
 ## Butuh
 
-- Sesi koordinator di dalam Herdr, project git, dan plan atau spec tertulis.
+- Sesi koordinator di dalam Herdr UI (`hc`), `herdr` lama, `tmux`, atau shell biasa (`bash`/`sh`/`zsh`), project git, dan plan atau spec tertulis.
+- Di shell biasa tanpa Herdr/tmux: otomatis memakai sesi `tmux` terpisah jika `tmux` terpasang, atau mode headless `shell` (wajib mode `auto`, log di `.delegate/worker.log`) jika tidak ada `tmux`.
 - CLI worker yang dipakai sudah terpasang dan login.
 
 ## Pasang
@@ -27,7 +28,7 @@ agy menolak membaca skill yang ditaut ke luar `~/.gemini` (`hardcoded system pro
     cp config.example.json ~/.config/herdr-delegate/config.json
 
 Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit,
-dipakai berikutnya. Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
+dipakai berikutnya. Opsional: isi `"backend": "auto"` (atau paksa `"hc"`, `"herdr"`, `"tmux"`, `"shell"`). Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
 
 Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CLI tersebut (misalnya `agy models`).
 
