@@ -1,6 +1,7 @@
 ---
 name: mandor-agent
 description: Delegates the tasks of a saved plan or spec to coding-agent workers (agy, claude, pi, omp, opencode) across Herdr, tmux, or plain shell in isolated git worktrees, suggests a model per task, then ends the turn so the coordinator spends no tokens while workers run, and reviews the result when woken. Use when the user says /mandor-agent, or asks to delegate, hand off, or parallelise plan tasks to coding-agent workers, alone or together with smart-implement. Not for plain pane control, and not for work with no written plan or spec.
+license: MIT
 ---
 
 # mandor-agent
