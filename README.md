@@ -1,22 +1,22 @@
 # mandor-agent
 
-Koordinator merencanakan dan mereview; worker `agy`, `claude`, `pi`, `omp`, atau `opencode` di Herdr, `tmux`, atau shell biasa yang mengerjakan dalam git worktree terisolasi.
+A coordinator plans and reviews while `agy`, `claude`, `pi`, `omp`, or `opencode` workers in Herdr, `tmux`, or a plain shell do the work in isolated git worktrees.
 
-## Butuh
+## Requirements
 
-- Sesi koordinator di dalam Herdr UI (`hc`), `herdr` lama, `tmux`, atau shell biasa (`bash`/`sh`/`zsh`), project git, dan plan atau spec tertulis.
-- Di shell biasa tanpa Herdr/tmux: otomatis memakai sesi `tmux` terpisah jika `tmux` terpasang, atau mode headless `shell` (wajib mode `auto`, log di `.delegate/worker.log`) jika tidak ada `tmux`.
-- CLI worker yang dipakai sudah terpasang dan login.
+- A coordinator session inside the Herdr UI (`hc`), legacy `herdr`, `tmux`, or a plain shell (`bash`/`sh`/`zsh`), a git project, and a written plan or spec.
+- In a plain shell without Herdr/tmux: a separate `tmux` session is used automatically if `tmux` is installed. Otherwise the headless `shell` mode is used (requires `auto` mode, logs to `.delegate/worker.log`).
+- The worker CLIs you use are installed and logged in.
 
-## Pasang
+## Installation
 
-Cara tercepat (Skills CLI):
+Quickest way (Skills CLI):
 
 ```bash
 npx skills add drnhsproject/mandor-agent
 ```
 
-Atau pasang manual dari hasil clone repo ini:
+Or install manually from a clone of this repository:
 
 - Claude Code:
 
@@ -24,80 +24,83 @@ Atau pasang manual dari hasil clone repo ini:
   ln -s "$(pwd)/skills/mandor-agent" ~/.claude/skills/mandor-agent
   ```
 
-- Harness lain: tautkan `skills/mandor-agent` ke `~/.agents/skills/mandor-agent` (omp, Codex) atau `~/.pi/agent/skills/mandor-agent` (pi).
+- Other harnesses: link `skills/mandor-agent` to `~/.agents/skills/mandor-agent` (omp, Codex) or `~/.pi/agent/skills/mandor-agent` (pi).
 
-- `agy` menolak membaca skill yang ditautkan ke luar `~/.gemini` (`hardcoded system protection boundary`), jadi **salin** foldernya, dan salin ulang setiap skill berubah:
+- `agy` refuses to read a skill linked from outside `~/.gemini` (`hardcoded system protection boundary`), so **copy** the folder, and copy it again whenever the skill changes:
 
   ```bash
   mkdir -p ~/.gemini/config/skills/mandor-agent
   cp -R skills/mandor-agent/. ~/.gemini/config/skills/mandor-agent/
   ```
 
-## Konfigurasi model & backend
+## Model and backend configuration
 
 ```bash
 mkdir -p ~/.config/mandor-agent
 cp config.example.json ~/.config/mandor-agent/config.json
 ```
 
-Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit, dipakai berikutnya. Opsional: isi `"backend": "auto"` (atau paksa `"hc"`, `"herdr"`, `"tmux"`, `"shell"`). Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
+For each agent, fill in `light`, `normal`, and `risky`. Each list is in order of preference: if the first model is refused or hits its limit, the next one is used. Optionally set `"backend": "auto"` (or force `"hc"`, `"herdr"`, `"tmux"`, `"shell"`). Never store keys or tokens in this file. Without it, the skill asks.
 
-Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CLI tersebut (misalnya `agy models`). ID model pada `config.example.json` hanya placeholder contoh; ganti dengan ID nyata dari output CLI.
+These lists are used for **Other harness**, and each model is checked against that CLI's model list (for example `agy models`). The model IDs in `config.example.json` are only placeholders; replace them with real IDs from the CLI output.
 
-## Backend yang didukung
+## Supported backends
 
-Urutan deteksi otomatis saat `"backend": "auto"`:
+Automatic detection order when `"backend": "auto"`:
 
-| Prioritas | Backend | Keterangan |
+| Priority | Backend | Description |
 |---|---|---|
-| 1 | `hc` | Herdr UI (`HC_TERMINAL_SOCKET` / sesi aktif) |
-| 2 | `herdr` | Herdr CLI lama (`HERDR_ENV=1`) |
-| 3 | `tmux` | Sesi `tmux` aktif, atau sesi `tmux` detached baru jika `tmux` terpasang |
-| 4 | `shell` | Mode headless tanpa pane (wajib mode `auto`, log di `.delegate/worker.log`) |
+| 1 | `hc` | Herdr UI (`HC_TERMINAL_SOCKET` / active session) |
+| 2 | `herdr` | Legacy Herdr CLI (`HERDR_ENV=1`) |
+| 3 | `tmux` | The active `tmux` session, or a new detached one if `tmux` is installed |
+| 4 | `shell` | Headless mode without a pane (requires `auto` mode, logs to `.delegate/worker.log`) |
 
-Override sementara bisa lewat env `DELEGATE_BACKEND=hc|herdr|tmux|shell`.
+To override temporarily, set `DELEGATE_BACKEND=hc|herdr|tmux|shell`.
 
-## Pakai
+## Usage
 
-1. Buat plan, misalnya `/smart-plan <fitur>`.
-2. Jalankan `/mandor-agent <path-plan>`, atau minta `smart-implement` dengan delegasi `mandor-agent`.
-3. Pilih model sekali untuk seluruh run, lalu bisa diubah per task:
-   - **Tetap** (model sesi koordinator), **Turun**, **Naik**, atau **Harness lain**.
-   - Rekomendasi mengikuti kesulitan: task mekanis Turun, task biasa Tetap, task berisiko Naik.
-   - Pilih mode: **auto** (rekomendasi) atau **accept-edits**, lalu setujui. Model atau mode yang sudah disebut di perintah tidak ditanyakan lagi.
-4. Koordinator berhenti. `scripts/watch.sh` menunggu di background tanpa token, dan membangunkannya hanya saat report ada, worker tertahan izin selama 30 detik, idle 10 menit tanpa report, pane/proses hilang, atau sudah 60 menit. Sesudah bangun ia memverifikasi, menggabungkan hasil, lalu menutup pane/proses tugas yang selesai. Worktree dan branch tetap ada.
-   - **Skill hint**: brief task UI atau slicing desain menyarankan `reka-rupa`, task dokumentasi bisnis menyarankan `sastrakara`, hanya bila skill itu terpasang di harness worker. Aturan brief tetap menang atas skill, dan `smart-implement` tidak pernah disarankan ke worker. Tambah baris di tabel `## Skill hint` pada `references/brief-template.md` untuk skill lain.
-5. Commit dilakukan hanya kalau kamu minta. Review dengan `/smart-qa <plan>`.
-6. Bersihkan worktree & state `delegate/*` secara aman dengan `scripts/cleanup.sh`:
+1. Write a plan, for example with `/smart-plan <feature>`.
+2. Run `/mandor-agent <plan-path>`, or ask `smart-implement` to delegate with `mandor-agent`.
+3. Choose a model option once for the whole run; you can then change it per task:
+   - **Keep** (the coordinator session's model), **Down**, **Up**, or **Other harness**.
+   - The recommendation follows difficulty: mechanical tasks go Down, ordinary tasks Keep, risky tasks Up.
+   - Choose a mode, **auto** (recommended) or **accept-edits**, then approve. A model or mode already named in your request is not asked again.
+4. The coordinator stops. `scripts/watch.sh` waits in the background without using tokens. It wakes the coordinator only when a report exists, a worker has been blocked on permission for 30 seconds, a worker has been idle for 10 minutes without a report, a pane or process is gone, or 60 minutes have passed. Once awake, the coordinator verifies, integrates the result, and closes the panes or processes of finished tasks. Worktrees and branches remain.
+   - **Skill hint**: briefs for UI or design slicing tasks suggest `reka-rupa`, and business documentation tasks suggest `sastrakara`, only if that skill is installed in the worker's harness. The brief's rules still win over the skill, and `smart-implement` is never suggested to a worker. To add other skills, add rows to the `## Skill hint` table in `references/brief-template.md`.
+5. Commits happen only when you ask. Review with `/smart-qa <plan>`.
+6. Clean up `delegate/*` worktrees and state safely with `scripts/cleanup.sh`:
 
    ```bash
    bash skills/mandor-agent/scripts/cleanup.sh --slug <slug>                # dry-run (default)
-   bash skills/mandor-agent/scripts/cleanup.sh --slug <slug> --apply        # hapus worktree bersih + state
-   bash skills/mandor-agent/scripts/cleanup.sh --slug <slug> --apply --delete-branches  # hapus juga branch yang sudah ter-merge
+   bash skills/mandor-agent/scripts/cleanup.sh --slug <slug> --apply        # remove clean worktrees + state
+   bash skills/mandor-agent/scripts/cleanup.sh --slug <slug> --apply --delete-branches  # also delete merged branches
    ```
 
-   Detail referensi skill dipisah di `skills/mandor-agent/references/`:
-   - `models-and-backends.md` — daftar model, konfigurasi lokal, mode izin, dan quirk worker.
-   - `brief-template.md` — checklist brief, aturan push fallback, dan tabel `Skill hint`.
-   - `collect-recovery.md` — penanganan `BLOCKED`/`STUCK`/`PROMPT_FAILED`, retry, dan cleanup.
+   A worktree counts as clean even if it holds the files the skill itself wrote: `.delegate/` and an `opencode.json` that only selects the model. Both are deleted with the worktree.
 
-## Batasan
+The skill's detailed references live in `skills/mandor-agent/references/`:
 
-- Pada mode interaktif (`accept-edits`), worker bisa berhenti meminta izin; setujui di pane-nya. Koordinator bangun bila Herdr menandai worker `blocked`, atau sesudah 10 menit idle.
-- Mode headless `shell` menolak `accept-edits` dan mewajibkan mode `auto` karena tidak ada pane interaktif untuk menyetujui izin.
-- Worker mengirim push `BLOCKED` atau `READY <sha>` ke pane koordinator hanya bila harness tidak bisa bangun sendiri. Worker yang tertahan di dialog izin tidak bisa mengirimnya, dan perintah push sendiri bisa memunculkan dialog izin.
-- Push bisa tercampur dengan teks yang sedang kamu ketik di pane koordinator, dan pengirim push tidak bisa diautentikasi. Saat worker berjalan, sebut aksinya saat menyetujui (misalnya `"commit t1"`).
-- `opencode` secara bawaan tidak meminta izin sebelum mengedit atau menjalankan perintah; `pi` tidak punya prompt izin.
-- `opencode` menolak `--model` (`Unrecognized flag: --model`). Skill menjalankannya tanpa argumen dan memilih model lewat `opencode.json` di worktree (file proyek yang sudah ada tidak ditimpa; kamu ditanya). Prompt pertama bisa mengembalikan `agent_prompt_stalled` padahal teksnya sampai; jangan dikirim ulang, cukup tunggu report.
-- Bila start worker gagal sesudah satu kali ulang, koordinator menampilkan error dan kamu memilih: coba lagi, worker lain, atau koordinator sendiri. Worker tidak diganti diam-diam; pengganti memakai worktree yang sama.
-- `omp` tidak punya mode `auto`; yang dipakai `--approval-mode write`, dan kamu diberi tahu.
-- Mode `auto` membuat worker menjalankan perintah tanpa bertanya. Brief melarang perintah perusak data, tetapi itu hanya instruksi. Git worktree bukan sandbox.
-- Hemat token hanya saat menunggu. Setiap bangun, koordinator membaca ulang konteksnya.
-- Tes worker yang lulus belum berarti benar; koordinator tetap membaca diff.
-- Sesi koordinator harus tetap terbuka selama menunggu worker.
+- `models-and-backends.md`: model lists, local configuration, permission modes, and worker quirks.
+- `brief-template.md`: brief checklist, push fallback rule, and the `Skill hint` table.
+- `collect-recovery.md`: handling `BLOCKED`/`STUCK`/`PROMPT_FAILED`, retries, and cleanup.
 
-## Lisensi & Kredit
+## Limitations
 
-Dirilis di bawah lisensi [MIT](LICENSE).
+- In interactive mode (`accept-edits`), a worker may stop to ask for permission; approve it in its pane. The coordinator wakes when Herdr marks the worker `blocked`, or after 10 minutes idle.
+- The headless `shell` mode refuses `accept-edits` and requires `auto` mode, because there is no interactive pane to approve permissions.
+- Workers push `BLOCKED` or `READY <sha>` to the coordinator pane only when the harness cannot wake itself. A worker stuck at a permission dialog cannot send it, and the push command itself may trigger a permission dialog. The `shell` backend, and `tmux` when the coordinator is outside it, do not support push.
+- A push can mix with text you are typing in the coordinator pane, and its sender cannot be authenticated. While workers are running, name the action when you approve it (for example `"commit t1"`).
+- By default, `opencode` does not ask before editing or running commands; `pi` has no permission prompts.
+- `opencode` rejects `--model` (`Unrecognized flag: --model`). The skill starts it without arguments and selects the model through `opencode.json` in the worktree (an existing project file is not overwritten; you are asked). The first prompt may return `agent_prompt_stalled` even though the text arrived; it is not resent, just wait for the report.
+- If starting a worker still fails after one retry, the coordinator shows the error and you choose: retry, another worker, or the coordinator itself. A worker is never replaced silently; a replacement uses the same worktree.
+- `omp` has no `auto` mode; `--approval-mode write` is used, and you are told.
+- `auto` mode lets a worker run commands without asking. The brief forbids data-destroying commands, but that is only an instruction. A git worktree is not a sandbox.
+- Tokens are saved only while waiting. On every wake-up, the coordinator rereads its context.
+- A worker's passing tests do not prove correctness; the coordinator still reads the diff.
+- The coordinator session must stay open while waiting for workers.
 
-Terinspirasi dari konsep orkestrasi pada `herdr-orchestration` (workshop GDG Jakarta, `RaihanParl/gdg-jakarta-agent-orchestration`).
+## License and credits
+
+Released under the [MIT](LICENSE) license.
+
+Inspired by the orchestration concept in `herdr-orchestration` (GDG Jakarta workshop, `RaihanParl/gdg-jakarta-agent-orchestration`).
