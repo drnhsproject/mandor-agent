@@ -49,5 +49,5 @@ Format (see `config.example.json` in the repo):
 ## Worker-specific start quirks
 
 - **opencode** rejects `--model` (`Unrecognized flag: --model`). Start it with no args and set `{"model": "<provider/model>"}` in `$wt/opencode.json` before starting. Never commit it. If `$wt/opencode.json` or `opencode.jsonc` already exists, do not overwrite it — ask the user. Its first prompt can return `agent_prompt_stalled` even when text arrived; do not resend, follow `PROMPT_FAILED` in `references/collect-recovery.md`.
-- **claude** in a new folder stops at a trust dialog (`agent_not_ready`): ask the user to answer it in that pane, wait until `backend.sh status <name>` reports `idle` or `done` (or `watch.sh` wakes), then send the brief.
+- **claude** in a new folder can stop at a startup dialog such as folder trust (`agent_not_ready`). On `herdr`, `start` then exits 2, prints the pane id, and leaves the pane open: ask the user to answer it in that pane (do not start again), wait until `backend.sh status <name>` reports `idle` or `done` (or `watch.sh` wakes), then send the brief.
 - If `backend.sh start` times out, retry once (the adapter closes a failed split pane). If retry fails too, show the error and visible output (`backend.sh read <name>`) and ask: retry, another worker, or coordinator itself. Never switch silently.

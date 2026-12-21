@@ -68,13 +68,37 @@ removed=0
 skipped=0
 branches_to_delete=()
 
+# Uncommitted changes, ignoring what the skill itself writes into a worktree:
+# .delegate/ and an opencode.json that only selects the model.
+worktree_changes() {
+  local p=$1 out line
+  out=$(git -C "$p" status --porcelain --untracked-files=normal 2>/dev/null) \
+    || { echo "status failed"; return 0; }
+  while IFS= read -r line; do
+    case "$line" in
+      ''|'?? .delegate/') continue ;;
+      '?? opencode.json')
+        case "$(tr -d '[:space:]' < "$p/opencode.json")" in
+          *,*) ;;
+          '{"model":"'*'"}') continue ;;
+        esac ;;
+    esac
+    printf '%s\n' "$line"
+  done <<<"$out"
+}
+
 process_worktree() {
   local p=$1 b=$2
   [ -n "$p" ] || return 0
   [ "$p" = "$main_root" ] && return 0
   if [ -n "$SLUG" ]; then
     case "$b" in
-      "refs/heads/delegate/${SLUG}"|"refs/heads/delegate/${SLUG}-"*) ;;
+      "refs/heads/delegate/${SLUG}") ;;
+      "refs/heads/delegate/${SLUG}-t"*)
+        # Task suffix must be digits, so slug "auth" never matches "auth-t2-refresh-t1".
+        case "${b#"refs/heads/delegate/${SLUG}-t"}" in
+          ''|*[!0-9]*) return 0 ;;
+        esac ;;
       *) return 0 ;;
     esac
   else
@@ -89,7 +113,7 @@ process_worktree() {
   local name="${short_branch#delegate/}"
   local dirty=""
   if [ -d "$p" ]; then
-    dirty=$(git -C "$p" status --porcelain 2>/dev/null || true)
+    dirty=$(worktree_changes "$p")
   fi
 
   if [ -n "$dirty" ] && [ "$FORCE" -ne 1 ]; then
@@ -99,11 +123,9 @@ process_worktree() {
   fi
 
   if [ "$APPLY" -eq 1 ]; then
-    if [ "$FORCE" -eq 1 ]; then
-      git worktree remove --force "$p" || die "failed to remove worktree '$p'"
-    else
-      git worktree remove "$p" || die "failed to remove worktree '$p'"
-    fi
+    # --force is safe here: without --force we only reach this when nothing but
+    # skill-owned files is uncommitted, and plain "remove" would refuse those.
+    git worktree remove --force "$p" || die "failed to remove worktree '$p'"
     echo "[APPLY] REMOVED worktree: $p ($short_branch)"
     rm -f "$STATE_DIR/${name}.wt" "$STATE_DIR/${name}.hash"
     echo "[APPLY] REMOVED state: $STATE_DIR/${name}.{wt,hash} (if present)"

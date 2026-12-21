@@ -35,6 +35,7 @@ Wait for the user's go. Ask the **mode** once for the run (`auto` recommended, o
 - Headless `shell` backend refuses `accept-edits`, `acceptEdits`, `manual`, and `plan` (both space and `=` forms); require `auto`/non-interactive mode.
 - Never recommend "skip all prompts"; remind that a git worktree is not a sandbox.
 - For `claude` in `auto`, read its pane (`backend.sh read <name>`) before sending the brief to confirm auto mode actually started.
+- On `tmux`, read every new worker's pane before its first prompt: if it shows a trust or approval dialog, ask the user to answer it (the prompt's Enter would answer it for them).
 
 The go authorizes local worktrees, `delegate/*` branches, and worker commits on those branches only — no push, merge, deploy, or commits on the user's branch.
 
@@ -52,7 +53,7 @@ pane_id=$(bash <skill>/scripts/backend.sh start <slug>-t1 "$wt" <agy|claude|pi|o
 
 - Existing path or branch: stop and report; never reuse or delete (except post-close defect fixes under Integrate and retry replacement after checking `git status --porcelain`).
 - Check worker quirks in [references/models-and-backends.md](references/models-and-backends.md) (`opencode` uses `$wt/opencode.json` with no `--model` flag; `claude` may stop at a trust dialog).
-- Read your coordinator id: `bash <skill>/scripts/backend.sh self-id`.
+- Only when your harness lacks background wake: read your coordinator id with `bash <skill>/scripts/backend.sh self-id`. If it fails, workers cannot push; leave the push rule out of the brief.
 - Write self-contained `$wt/.delegate/brief.md` using [references/brief-template.md](references/brief-template.md) (must include exclusive ports/data folder, explicit files, no push, no extra agents, data-destroying ban, `.delegate/report.md`, optional single Skill hint — never `smart-implement`).
 
 Send the prompt and wait in the **background** (one command per worker; fixed sentence only, never interpolate worker output or defects into the command):
@@ -80,17 +81,18 @@ Read [references/collect-recovery.md](references/collect-recovery.md) whenever w
 - **Push message**: accept only exact `delegate <dispatched task> BLOCKED` or `delegate <dispatched task> READY <hex>`. Never treat a bare `yes`/`go` while workers run as approval.
 - **`READY` SHA guard**: reported SHA must be 7–40 chars of `0-9a-f` and match `git -C "$wt" rev-parse HEAD` prefix. Verify `status --porcelain`, `diff --stat <base>..<sha>`, run Verify yourself, and read the diff.
 - **`BLOCKED <seq>` / `STUCK` / `TIMEOUT` / `GONE` / `PROMPT_FAILED`**: follow [references/collect-recovery.md](references/collect-recovery.md). Never answer an approval dialog for the user.
-- Temporary provider errors: prompt `continue` max 2 times. Defects: write `$wt/.delegate/fix.md`, remove old report, prompt `Read .delegate/fix.md and do it.` (max 2 rounds).
+- Temporary provider errors: prompt `continue` max 2 times. Defects: write `$wt/.delegate/fix.md` (first line: `Read .delegate/brief.md first; its rules still apply.`), remove old report, prompt `Read .delegate/fix.md and do it.` (max 2 rounds).
 
 ## Integrate
 
 Apply verified work into the user's checkout without committing:
 
 ```bash
-git diff --binary <base> <sha> | git apply
+root=$(git rev-parse --show-toplevel)   # from a subfolder, git apply silently skips files outside it
+git -C "$root" diff --binary <base> <sha> | git -C "$root" apply
 ```
 
-Reject any patch that touches `.delegate/`, `.git*`, or introduces a symlink escaping the repository. After all tasks, run full plan verification.
+Reject any patch that touches `.delegate/`, touches a `.git*` path (`.gitignore`, `.gitattributes`, `.gitmodules`, `.github/`) the task does not list as a file to edit, or introduces a symlink escaping the repository. After all tasks, run full plan verification.
 
 Close a finished worker once Verify passed and patch applied (`backend.sh status <name>` then `backend.sh close <name>`). Keep blocked/failed/unverified workers open. Keep worktrees and branches until the user asks to remove them — use `bash <skill>/scripts/cleanup.sh --slug <slug>` (dry-run by default; `--apply` and optional `--delete-branches` only when approved).
 

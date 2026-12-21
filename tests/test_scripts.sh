@@ -89,14 +89,14 @@ run_json() {
   rm -rf "$bin_dir"
   mkdir -p "$bin_dir"
 
-  # Mock herdr returning nested object with duplicate pane_id inside child metadata.
+  # Envelope shape recorded from herdr 0.9.5, plus nested decoy keys.
   make_shim "$bin_dir" "herdr" '
 case "$1:$2" in
   pane:current)
-    printf "{\"pane_id\":\"p-top\",\"meta\":{\"pane_id\":\"p-nested\"}}\n"
+    printf "{\"id\":\"cli:pane:current\",\"result\":{\"pane\":{\"meta\":{\"pane_id\":\"p-nested\"},\"pane_id\":\"p-top\"}}}\n"
     ;;
   agent:get)
-    printf "{\"agent_status\":\"working\",\"state_change_seq\":42,\"meta\":{\"agent_status\":\"idle\",\"state_change_seq\":99}}\n"
+    printf "{\"id\":\"cli:agent:get\",\"result\":{\"agent\":{\"agent_session\":{\"agent_status\":\"idle\",\"state_change_seq\":99},\"agent_status\":\"working\",\"state_change_seq\":42}}}\n"
     ;;
   *) exit 1 ;;
 esac'
@@ -162,10 +162,14 @@ esac'
   assert_eq "hc status via fallback handles reversed key order (exit)" "0" "$rc"
   assert_eq "hc status via fallback scopes nested status.state and status_ms" "blocked 456" "$out"
 
-  make_shim "$sed_bin" "herdr" 'printf "{\"agent_status\":\"working\",\"state_change_seq\":42,\"meta\":{\"agent_status\":\"idle\",\"state_change_seq\":99}}\n"'
+  make_shim "$sed_bin" "herdr" 'printf "{\"id\":\"cli:agent:get\",\"result\":{\"agent\":{\"agent_session\":{\"agent_status\":\"idle\",\"state_change_seq\":99},\"agent_status\":\"working\",\"state_change_seq\":42}}}\n"'
   out=$(env -i PATH="$sed_bin" HOME="$TMP_ROOT" DELEGATE_BACKEND="herdr" \
     "$BASH_BIN" "$BACKEND_SH" status w1 2>&1)
   assert_eq "herdr status via fallback picks top-level numeric seq over nested duplicate" "working 42" "$out"
+  make_shim "$sed_bin" "herdr" 'printf "{\"id\":\"cli:pane:current\",\"result\":{\"pane\":{\"meta\":{\"pane_id\":\"p-nested\"},\"pane_id\":\"p-top\"}}}\\n"'
+  out=$(env -i PATH="$sed_bin" HOME="$TMP_ROOT" DELEGATE_BACKEND="herdr" \
+    "$BASH_BIN" "$BACKEND_SH" self-id 2>&1)
+  assert_eq "herdr self-id via fallback reads three-segment path" "p-top" "$out"
 }
 
 run_shell() {
@@ -336,6 +340,19 @@ esac"
 
   env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
     "$BASH_BIN" "$BACKEND_SH" close tw1 >/dev/null 2>&1
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux TMUX_PANE="%3" \
+    "$BASH_BIN" "$BACKEND_SH" self-id 2>&1)
+  env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux \
+    "$BASH_BIN" "$BACKEND_SH" prompt "$out" "delegate x-t1 BLOCKED" >/dev/null 2>&1 || true
+  if grep -q "send-keys -t %3 -l -- delegate x-t1 BLOCKED" "$tmux_log"; then
+    echo "PASS: tmux push reaches the coordinator id from self-id"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: tmux push reaches the coordinator id from self-id" >&2
+    FAIL=$((FAIL + 1))
+  fi
+  assert_nonzero "tmux self-id fails outside tmux" \
+    env -u TMUX -u TMUX_PANE PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux "$BASH_BIN" "$BACKEND_SH" self-id
   assert_nonzero "tmux_status rejects path traversal name" \
     env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
     "$BASH_BIN" "$BACKEND_SH" status "../escape"
@@ -531,6 +548,76 @@ run_cleanup() {
   fi
 }
 
+run_cleanup_owned() {
+  local repo="$TMP_ROOT/owned-repo" out
+  git init -q "$repo"
+  git -C "$repo" config user.email "test@example.com"
+  git -C "$repo" config user.name "Test"
+  git -C "$repo" commit -qm base --allow-empty
+  local b
+  for b in auth-t1 auth-t2 auth-t3 auth-refresh-t1; do
+    git -C "$repo" worktree add -q -b "delegate/$b" "$TMP_ROOT/owned-$b" HEAD
+  done
+  mkdir "$TMP_ROOT/owned-auth-t1/.delegate"
+  echo r > "$TMP_ROOT/owned-auth-t1/.delegate/report.md"
+  echo '{"model": "p/m"}' > "$TMP_ROOT/owned-auth-t1/opencode.json"
+  echo '{"model": "p/m", "x": 1}' > "$TMP_ROOT/owned-auth-t2/opencode.json"
+  mkdir "$TMP_ROOT/owned-auth-t3/.delegate"
+  echo w > "$TMP_ROOT/owned-auth-t3/work.txt"
+
+  out=$(cd "$repo" && DELEGATE_STATE_DIR="$TMP_ROOT/owned-state" "$BASH_BIN" "$CLEANUP_SH" --slug auth --apply 2>&1)
+  assert_eq "cleanup.sh removes worktree holding only skill-owned files" "gone" \
+    "$([ -d "$TMP_ROOT/owned-auth-t1" ] && echo kept || echo gone)"
+  assert_eq "cleanup.sh keeps a hand-edited opencode.json" "kept" \
+    "$([ -d "$TMP_ROOT/owned-auth-t2" ] && echo kept || echo gone)"
+  assert_eq "cleanup.sh keeps uncommitted work beside .delegate" "kept" \
+    "$([ -d "$TMP_ROOT/owned-auth-t3" ] && echo kept || echo gone)"
+  assert_eq "cleanup.sh --slug auth leaves auth-refresh alone" "kept" \
+    "$([ -d "$TMP_ROOT/owned-auth-refresh-t1" ] && echo kept || echo gone)"
+}
+
+run_tmux_ready() {
+  local bin_dir="$TMP_ROOT/ready-bin" polls="$TMP_ROOT/ready-polls" out
+  : > "$polls"
+  make_shim "$bin_dir" "tmux" "
+case \"\$1\" in
+  capture-pane)
+    echo x >> \"$polls\"
+    [ \"\$(wc -l < \"$polls\")\" -gt 2 ] && echo 'ready>'
+    exit 0 ;;
+  *) exit 0 ;;
+esac"
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux "$BASH_BIN" "$BACKEND_SH" start tw9 "$TMP_ROOT" fakeworker 2>&1)
+  assert_eq "tmux_start waits past a blank boot screen" "tw9 6" "$out $(wc -l < "$polls" | tr -d ' ')"
+
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_TMUX_READY_S=1 \
+    "$BASH_BIN" "$BACKEND_SH" start tw10 "$TMP_ROOT" fakeworker 2>&1 >/dev/null)
+  assert_eq "tmux_start warns when the screen never settles" \
+    "backend warning: worker screen not settled after 1s; read it before prompting" "$out"
+}
+
+run_herdr_dialog() {
+  local bin_dir="$TMP_ROOT/dialog-bin" log="$TMP_ROOT/dialog.log" code out rc
+  for code in agent_not_ready agent_name_taken; do
+    : > "$log"
+    make_shim "$bin_dir" "herdr" "
+echo \"\$*\" >> \"$log\"
+case \"\$1:\$2\" in
+  pane:split) echo '{\"result\":{\"pane\":{\"pane_id\":\"w1:p9\"}}}' ;;
+  agent:start) echo '{\"error\":{\"code\":\"$code\"}}' >&2; exit 1 ;;
+esac"
+    rc=0
+    out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=herdr \
+      "$BASH_BIN" "$BACKEND_SH" start hw1 "$TMP_ROOT" claude -- --model x 2>/dev/null) || rc=$?
+    if grep -q "^pane close w1:p9" "$log"; then out="$out closed"; else out="$out open"; fi
+    if [ "$code" = agent_not_ready ]; then
+      assert_eq "herdr_start keeps the pane for a startup dialog" "2 w1:p9 open" "$rc $out"
+    else
+      assert_eq "herdr_start closes the pane on other failures" "1  closed" "$rc $out"
+    fi
+  done
+}
+
 groups=("$@")
 if [ "${#groups[@]}" -eq 0 ]; then
   groups=(detect json shell tmux hc herdr watch cleanup)
@@ -541,11 +628,11 @@ for g in "${groups[@]}"; do
     detect) run_detect ;;
     json) run_json ;;
     shell) run_shell ;;
-    tmux) run_tmux ;;
+    tmux) run_tmux; run_tmux_ready ;;
     hc) run_hc ;;
-    herdr) run_herdr ;;
+    herdr) run_herdr; run_herdr_dialog ;;
     watch) run_watch ;;
-    cleanup) run_cleanup ;;
+    cleanup) run_cleanup; run_cleanup_owned ;;
     *) echo "Unknown test group: $g" >&2; exit 2 ;;
   esac
 done

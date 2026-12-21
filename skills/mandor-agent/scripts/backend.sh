@@ -46,141 +46,71 @@ else:
       return 0
     fi
   fi
-  # Fallback when neither jq nor python3 is usable: brace-depth-aware awk for 1- or 2-segment keys.
-  local flat parent='' leaf="${key##*.}"
-  if [ "$key" != "$leaf" ]; then
-    parent="${key%%.*}"
-  fi
-  flat=$(printf '%s' "$input" | tr -d '\r\n')
-  printf '%s' "$flat" | awk -v parent="$parent" -v leaf="$leaf" -v mode="$mode" '
-    function skip_ws(s, i, len) {
-      while (i <= len && substr(s, i, 1) ~ /[ \t\r\n]/) i++
+  # Fallback when neither jq nor python3 is usable: brace-depth-aware awk, any number of segments.
+  printf '%s' "$input" | tr -d '\r\n' | awk -v path="$key" -v mode="$mode" '
+    function skip_ws(i) {
+      while (substr(s, i, 1) ~ /[ \t]/) i++
       return i
     }
-    function read_str(s, i, len,    out, c) {
-      # s[i] must be opening quote
-      i++; out = ""
-      while (i <= len) {
+    # s[i] is an opening quote: sets STR, returns the index after the closing quote.
+    function read_str(i,    c) {
+      STR = ""; i++
+      while (i <= n) {
         c = substr(s, i, 1)
-        if (c == "\\") { out = out substr(s, i + 1, 1); i += 2; continue }
-        if (c == "\"") { return out "\037" (i + 1) }
-        out = out c; i++
+        if (c == "\\") { STR = STR substr(s, i + 1, 1); i += 2; continue }
+        if (c == "\"") return i + 1
+        STR = STR c; i++
       }
-      return out "\037" (len + 1)
+      return i
     }
-    function read_num(s, i, len,    out, c) {
-      out = ""
-      while (i <= len) {
+    function skip_value(i,    c, depth) {
+      c = substr(s, i, 1)
+      if (c == "\"") return read_str(i)
+      if (c != "{" && c != "[") {
+        while (i <= n && substr(s, i, 1) !~ /[],}]/) i++
+        return i
+      }
+      depth = 0
+      while (i <= n) {
         c = substr(s, i, 1)
-        if (c ~ /[0-9]/) { out = out c; i++ } else break
+        if (c == "\"") { i = read_str(i); continue }
+        if (c == "{" || c == "[") depth++
+        else if (c == "}" || c == "]") depth--
+        i++
+        if (depth == 0) break
       }
-      return out "\037" i
+      return i
     }
-    function scan_obj(s, i, len, target, want_num,    depth, k, res, sep, val, c, in_str, esc) {
-      i = skip_ws(s, i, len)
-      if (substr(s, i, 1) != "{") return ""
+    # Index of the value of a direct member of the object at i, or 0.
+    function member(i, key,    c, found) {
+      i = skip_ws(i)
+      if (substr(s, i, 1) != "{") return 0
       i++
-      depth = 1
-      while (i <= len && depth > 0) {
-        i = skip_ws(s, i, len)
+      while (i <= n) {
+        i = skip_ws(i)
         c = substr(s, i, 1)
-        if (c == "}") { depth--; i++; continue }
-        if (c == ",") { i++; continue }
-        if (depth == 1 && c == "\"") {
-          res = read_str(s, i, len); sep = index(res, "\037")
-          k = substr(res, 1, sep - 1); i = substr(res, sep + 1) + 0
-          i = skip_ws(s, i, len)
-          if (substr(s, i, 1) != ":") continue
-          i = skip_ws(s, i + 1, len)
-          c = substr(s, i, 1)
-          if (k == target) {
-            if (want_num) {
-              res = read_num(s, i, len); sep = index(res, "\037")
-              return substr(res, 1, sep - 1)
-            } else if (c == "\"") {
-              res = read_str(s, i, len); sep = index(res, "\037")
-              return substr(res, 1, sep - 1)
-            }
-          }
-          # skip value at depth 1
-          if (c == "\"") {
-            res = read_str(s, i, len); sep = index(res, "\037")
-            i = substr(res, sep + 1) + 0
-          } else if (c == "{" || c == "[") {
-            in_str = 0; esc = 0; sub_d = 1; i++
-            while (i <= len && sub_d > 0) {
-              c = substr(s, i, 1)
-              if (in_str) {
-                if (esc) esc = 0
-                else if (c == "\\") esc = 1
-                else if (c == "\"") in_str = 0
-              } else {
-                if (c == "\"") in_str = 1
-                else if (c == "{" || c == "[") sub_d++
-                else if (c == "}" || c == "]") sub_d--
-              }
-              i++
-            }
-          } else {
-            while (i <= len && substr(s, i, 1) !~ /[,}]/) i++
-          }
-        } else {
-          i++
-        }
+        if (c == "}") return 0
+        if (c != "\"") { i++; continue }
+        i = read_str(i); found = STR
+        i = skip_ws(i)
+        if (substr(s, i, 1) != ":") continue
+        i = skip_ws(i + 1)
+        if (found == key) return i
+        i = skip_value(i)
       }
-      return ""
+      return 0
     }
     {
-      s = $0; len = length(s)
-      if (parent == "") {
-        val = scan_obj(s, 1, len, leaf, mode == "num")
-        if (val != "") printf "%s", val
-        exit 0
+      s = $0; n = length(s); i = 1
+      count = split(path, parts, ".")
+      for (p = 1; p <= count; p++) {
+        i = member(i, parts[p])
+        if (i == 0) exit 0
       }
-      i = skip_ws(s, 1, len)
-      if (substr(s, i, 1) != "{") exit 0
-      i++
-      while (i <= len) {
-        i = skip_ws(s, i, len)
-        c = substr(s, i, 1)
-        if (c == "}" || c == "") exit 0
-        if (c == ",") { i++; continue }
-        if (c == "\"") {
-          res = read_str(s, i, len); sep = index(res, "\037")
-          k = substr(res, 1, sep - 1); i = substr(res, sep + 1) + 0
-          i = skip_ws(s, i, len)
-          if (substr(s, i, 1) != ":") continue
-          i = skip_ws(s, i + 1, len)
-          c = substr(s, i, 1)
-          if (k == parent && c == "{") {
-            val = scan_obj(s, i, len, leaf, mode == "num")
-            if (val != "") printf "%s", val
-            exit 0
-          }
-          if (c == "\"") {
-            res = read_str(s, i, len); sep = index(res, "\037")
-            i = substr(res, sep + 1) + 0
-          } else if (c == "{" || c == "[") {
-            in_str = 0; esc = 0; sub_d = 1; i++
-            while (i <= len && sub_d > 0) {
-              c = substr(s, i, 1)
-              if (in_str) {
-                if (esc) esc = 0
-                else if (c == "\\") esc = 1
-                else if (c == "\"") in_str = 0
-              } else {
-                if (c == "\"") in_str = 1
-                else if (c == "{" || c == "[") sub_d++
-                else if (c == "}" || c == "]") sub_d--
-              }
-              i++
-            }
-          } else {
-            while (i <= len && substr(s, i, 1) !~ /[,}]/) i++
-          }
-        } else {
-          i++
-        }
+      if (mode == "num") {
+        if (match(substr(s, i), /^[0-9]+/)) printf "%s", substr(s, i, RLENGTH)
+      } else if (substr(s, i, 1) == "\"") {
+        read_str(i); printf "%s", STR
       }
     }
   '
@@ -242,7 +172,7 @@ json_num() {
 herdr_self_id() {
   local out pane_id
   out=$(herdr pane current --current 2>/dev/null) || die "herdr pane current failed"
-  pane_id=$(printf '%s' "$out" | json_str "pane_id")
+  pane_id=$(printf '%s' "$out" | json_str "result.pane.pane_id")
   [ -n "$pane_id" ] || die "could not parse pane_id from herdr pane current"
   echo "$pane_id"
 }
@@ -255,14 +185,19 @@ herdr_start() {
   local split_out pane_id
   split_out=$(herdr pane split --current --direction right --cwd "$cwd" --no-focus) \
     || die "herdr pane split failed"
-  pane_id=$(printf '%s' "$split_out" | json_str "pane_id")
+  pane_id=$(printf '%s' "$split_out" | json_str "result.pane.pane_id")
   [ -n "$pane_id" ] || die "could not parse pane_id from herdr pane split"
-  if [ "$#" -gt 0 ]; then
-    herdr agent start "$name" --kind "$kind" --pane "$pane_id" -- "$@" >/dev/null \
-      || { herdr pane close "$pane_id" >/dev/null 2>&1 || true; die "herdr agent start failed"; }
-  else
-    herdr agent start "$name" --kind "$kind" --pane "$pane_id" >/dev/null \
-      || { herdr pane close "$pane_id" >/dev/null 2>&1 || true; die "herdr agent start failed"; }
+  local out
+  if ! out=$(herdr agent start "$name" --kind "$kind" --pane "$pane_id" ${1+-- "$@"} 2>&1); then
+    case "$out" in
+      *'"agent_not_ready"'*)
+        # A startup dialog (e.g. folder trust) is waiting for the user: keep the pane.
+        echo "$pane_id"
+        echo "backend warning: worker '$name' is waiting at a startup dialog in pane $pane_id; ask the user to answer it" >&2
+        exit 2 ;;
+    esac
+    herdr pane close "$pane_id" >/dev/null 2>&1 || true
+    die "herdr agent start failed: $out"
   fi
   echo "$pane_id"
 }
@@ -279,8 +214,8 @@ herdr_prompt() {
 herdr_status() {
   local name=${1:?worker name} out status seq
   out=$(herdr agent get "$name" 2>/dev/null) || return 1
-  status=$(printf '%s' "$out" | json_str "agent_status")
-  seq=$(printf '%s' "$out" | json_num "state_change_seq")
+  status=$(printf '%s' "$out" | json_str "result.agent.agent_status")
+  seq=$(printf '%s' "$out" | json_num "result.agent.state_change_seq")
   [ -n "$status" ] || return 1
   echo "$status ${seq:-1}"
 }
@@ -299,7 +234,7 @@ herdr_keys() {
 herdr_close() {
   local name=${1:?worker name} out pane_id
   out=$(herdr agent get "$name" 2>/dev/null || true)
-  pane_id=$(printf '%s' "$out" | json_str "pane_id")
+  pane_id=$(printf '%s' "$out" | json_str "result.agent.pane_id")
   [ -n "$pane_id" ] || pane_id="$name"
   herdr pane close "$pane_id"
 }
@@ -382,8 +317,27 @@ tmux_self_id() {
   elif [ -n "${TMUX:-}" ]; then
     tmux display-message -p '#{pane_id}'
   else
-    echo "$(tmux_session):0"
+    die "coordinator is not inside tmux, so workers cannot push to it"
   fi
+}
+
+# Keys typed while a TUI is still booting can be discarded, so wait until the
+# screen shows something and then stays the same for 3 polls (bounded).
+tmux_wait_ready() {
+  local target=$1 max=${DELEGATE_TMUX_READY_S:-30} waited=0 same=0 screen prev=''
+  while [ "$waited" -lt "$max" ]; do
+    sleep 1
+    waited=$((waited + 1))
+    screen=$(tmux capture-pane -p -t "$target" 2>/dev/null) || screen=''
+    case "$screen" in
+      *[![:space:]]*) ;;
+      *) same=0; prev=''; continue ;;
+    esac
+    if [ "$screen" = "$prev" ]; then same=$((same + 1)); else same=0; fi
+    [ "$same" -ge 3 ] && return 0
+    prev=$screen
+  done
+  echo "backend warning: worker screen not settled after ${max}s; read it before prompting" >&2
 }
 
 tmux_start() {
@@ -404,13 +358,18 @@ tmux_start() {
       || die "tmux new-window failed"
   fi
   tmux set-window-option -t "$sess:$name" remain-on-exit on >/dev/null 2>&1 || true
+  tmux_wait_ready "$sess:$name"
   echo "$name"
 }
 
 tmux_prompt() {
   local name=${1:?worker name} text=${2:?prompt text} target
-  validate_name "$name"
-  target=$(tmux_target "$name")
+  if [[ "$name" =~ ^%[0-9]+$ ]]; then
+    target=$name # coordinator pane id from self-id
+  else
+    validate_name "$name"
+    target=$(tmux_target "$name")
+  fi
   tmux send-keys -t "$target" -l -- "$text" || die "tmux send-keys failed"
   tmux send-keys -t "$target" Enter || die "tmux send-keys Enter failed"
 }
@@ -471,7 +430,7 @@ shell_wt() {
 }
 
 shell_self_id() {
-  echo "shell-$$"
+  die "push is not supported in headless shell backend"
 }
 
 kill_worker_pid() {

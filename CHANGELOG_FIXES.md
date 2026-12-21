@@ -1,5 +1,44 @@
 # Changelog of Fixes
 
+### Fix #6 — Herdr adapter closed the pane that held a startup dialog
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `skills/mandor-agent/scripts/backend.sh`, `skills/mandor-agent/references/models-and-backends.md`, `tests/test_scripts.sh` |
+| Problem | First live `start` of a `claude` worker returned `agent_not_ready` ("blocked during startup") and the adapter closed the pane, so the user could not answer the dialog the skill tells them to answer. |
+| Root cause | `herdr_start` closed the pane on every `herdr agent start` failure. |
+| Fix | On `agent_not_ready`, keep the pane, print its id and exit 2; other failures still close it. The herdr error text is now included in the message. |
+| Verification | Suite `76` -> `78 passed, 0 failed`. Live herdr 0.9.5 flow with a `claude` sonnet worker in auto mode: `start` -> `prompt --wait` -> `watch.sh` = `REPORT` -> Verify ok -> patch applied from a subfolder -> `close` -> `cleanup.sh --apply` removed a worktree holding `.delegate/`. The second `start` showed no dialog, so the exit-2 path is covered by mock only. |
+| Lesson | Cleanup on failure must not destroy the thing the user needs to resolve that failure. |
+| Log keywords | `agent_not_ready`, `blocked during startup`, `herdr_start`, `trust dialog`, `pane close` |
+
+### Fix #5 — Lost first prompt on tmux, lost brief rules on headless rounds, over-broad `.git*` rejection, stale README pointer
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `skills/mandor-agent/scripts/backend.sh`, `skills/mandor-agent/SKILL.md`, `skills/mandor-agent/references/collect-recovery.md`, `README.md`, `tests/test_scripts.sh` |
+| Problem | tmux: the prompt sent right after `start` was discarded by a TUI still booting. `shell`: `fix.md` / `continue` rounds started a new process that never read the brief (including the data-destroying ban). Integrate rejected legitimate `.gitignore` / `.github/` tasks. README pointed to the old place of the `Skill hint` table. |
+| Root cause | `tmux_start` returned immediately; follow-up rounds assumed an interactive session; `.git*` rule had no task-listed exception. |
+| Fix | `tmux_wait_ready` waits for a non-blank, settled screen (max `DELEGATE_TMUX_READY_S`, default 30, then warns); `SKILL.md` requires reading a new tmux pane for dialogs; every `fix.md` starts by reading the brief; `shell` retries re-read the brief; `.git*` allowed only when the task lists the file; README path fixed. |
+| Verification | Real tmux with a fake TUI that flushes input after 4 s: before `received: []`, after `received: [Read brief]`. Suite `74` -> `76 passed, 0 failed`. The `shell` and `.git*` changes are instructions only, not executed; no real worker CLI was run on tmux. |
+| Lesson | A successful `send-keys` does not prove the program received the text. |
+| Log keywords | `tmux_wait_ready`, `DELEGATE_TMUX_READY_S`, `typeahead`, `fix.md`, `brief.md`, `gitignore`, `Skill hint` |
+
+### Fix #4 — Herdr adapter failed on real CLI output; lost patches, always-dirty cleanup, slug collision, rejected tmux push
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `skills/mandor-agent/scripts/backend.sh`, `skills/mandor-agent/scripts/cleanup.sh`, `skills/mandor-agent/SKILL.md`, `tests/test_scripts.sh` |
+| Problem | (1) `self-id`/`status` failed under herdr 0.9.5. (2) `git apply` from a subfolder skipped files with exit 0. (3) `cleanup.sh` marked any worktree with `.delegate/` as dirty. (4) `--slug auth` matched `delegate/auth-refresh-t1` (gap left by Fix #3). (5) `prompt` rejected the `%3` / `session:0` ids that tmux `self-id` printed. |
+| Root cause | (1) `json_get` path reading from Fix #1/#2 looked only at top-level keys, and the mocks used an invented flat shape while herdr nests under `result.pane` / `result.agent`. (2) `git apply` ignores paths outside the current folder. (3) The dirty check did not exclude skill-owned files. (4) `-*` suffix match. (5) `validate_name` from Fix #2 applied to coordinator ids. |
+| Fix | Read `result.pane.*` / `result.agent.*`; awk fallback now walks any number of segments; `SKILL.md` applies from the repo root; `cleanup.sh` ignores untracked `.delegate/` and a model-only `opencode.json` (both are deleted with the worktree); `--slug` matches `<slug>` or `<slug>-t<digits>`; tmux `prompt` accepts `%N`, `self-id` fails outside tmux and on `shell`. |
+| Verification | Suite `67 passed` -> `74 passed, 0 failed` (`/bin/bash` 3.2). Against live herdr 0.9.5: `self-id` -> `wJ:pN`, `status` -> `working 9663`; `pane split` output shape confirmed. NOT run live: `herdr agent start` end to end, `hc` backend (not installed). |
+| Lesson | Build mocks from output recorded from the real CLI; an invented fixture only proves the code agrees with itself. |
+| Log keywords | `json_get`, `result.pane.pane_id`, `could not parse pane_id`, `git apply`, `Skipped patch`, `SKIP dirty`, `slug`, `tmux self-id`, `invalid worker name` |
+
 ### Fix #3 — Worktree cleanup script (`cleanup.sh`) slug-boundary fix and `SKILL.md` split into `references/`
 
 | Field | Value |
