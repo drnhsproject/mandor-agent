@@ -1,5 +1,18 @@
 # Changelog of Fixes
 
+### Fix #3 — Worktree cleanup script (`cleanup.sh`) slug-boundary fix and `SKILL.md` split into `references/`
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `skills/mandor-agent/scripts/cleanup.sh`, `skills/mandor-agent/SKILL.md`, `skills/mandor-agent/references/models-and-backends.md`, `skills/mandor-agent/references/brief-template.md`, `skills/mandor-agent/references/collect-recovery.md`, `README.md`, `tests/test_scripts.sh`, `.github/workflows/test.yml` |
+| Problem | Cleaning up `delegate/*` worktrees and `$STATE_DIR` files was manual; `SKILL.md` was `296` lines loaded on every trigger; during QA of the new `cleanup.sh`, `--slug plan1` prefix-matched `delegate/plan10-t1`. |
+| Root cause | `cleanup.sh` matched branches with `case "$b" in "${prefix}"*)`, omitting an exact-or-delimiter (`-`) boundary check. |
+| Fix | Added dry-run-by-default `cleanup.sh` (`--apply`, `--force`, `--delete-branches` using safe `git branch -d`, state cleanup, slug validation); fixed `--slug` matching to require exact `refs/heads/delegate/${SLUG}` or `refs/heads/delegate/${SLUG}-*`; split `SKILL.md` (`296` -> `103` lines) into 3 reference files while keeping core safety invariants inline; updated `README.md`, `tests/test_scripts.sh` (`run_cleanup`), and `.github/workflows/test.yml`. |
+| Verification | `cleanup-and-skill-split` QA recheck `PASS` (`QA-1` `FIXED-VERIFIED`: matched `delegate/plan1` and `delegate/plan1-t1`, excluded `delegate/plan10-t1`); `bash -n` passed on all 4 scripts; full suite grew from `60 passed, 0 failed` to `67 passed, 0 failed` on both `/bin/bash` (macOS 3.2) and `bash`. |
+| Lesson | Prefix-matching branch or resource slugs without a delimiter (`-` or `/`) silently hits sibling names like `plan10`; always test slug filters with a numeric-suffix neighbor in the regression suite. |
+| Log keywords | `cleanup.sh`, `dry-run`, `delete-branches`, `slug`, `plan10`, `SKILL.md`, `references`, `QA-1`, `cleanup-and-skill-split` |
+
 ### Fix #2 — Review hardening & QA fixes: `validate_name` leading-dash guard, `shell_prompt` process-group cleanup, `json_get` scoped fallback, `watch.sh` arg validation, and CI
 
 | Field | Value |
