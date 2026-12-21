@@ -50,36 +50,39 @@ run_detect() {
   local bin_dir="$TMP_ROOT/detect-bin"
   rm -rf "$bin_dir"
   mkdir -p "$bin_dir"
+  # No system dirs on PATH: a host tmux (/usr/bin/tmux on Ubuntu) must stay invisible.
+  local c
+  for c in bash cat tr awk; do ln -s "$(command -v "$c")" "$bin_dir/$c"; done
   local cfg="$TMP_ROOT/empty-config.json"
   echo '{}' > "$cfg"
 
   local out rc=0
-  out=$(env -i PATH="$bin_dir:/usr/bin:/bin" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
+  out=$(env -i PATH="$bin_dir" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
     HC_TERMINAL_ID="fake-hc" "$BASH_BIN" "$BACKEND_SH" detect 2>&1) || rc=$?
   assert_eq "detect fallback when HC_TERMINAL_ID set without hc CLI (exit)" "0" "$rc"
   assert_eq "detect fallback when HC_TERMINAL_ID set without hc CLI (val)" "shell" "$out"
 
   rc=0
-  out=$(env -i PATH="$bin_dir:/usr/bin:/bin" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
+  out=$(env -i PATH="$bin_dir" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
     HERDR_ENV="1" "$BASH_BIN" "$BACKEND_SH" detect 2>&1) || rc=$?
   assert_eq "detect fallback when HERDR_ENV=1 without herdr CLI (exit)" "0" "$rc"
   assert_eq "detect fallback when HERDR_ENV=1 without herdr CLI (val)" "shell" "$out"
 
   make_shim "$bin_dir" "tmux" 'exit 0'
   rc=0
-  out=$(env -i PATH="$bin_dir:/usr/bin:/bin" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
+  out=$(env -i PATH="$bin_dir" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
     HC_TERMINAL_ID="fake-hc" "$BASH_BIN" "$BACKEND_SH" detect 2>&1) || rc=$?
   assert_eq "detect falls back to tmux when hc missing" "tmux" "$out"
 
   make_shim "$bin_dir" "herdr" 'exit 0'
   rc=0
-  out=$(env -i PATH="$bin_dir:/usr/bin:/bin" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
+  out=$(env -i PATH="$bin_dir" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
     HERDR_ENV="1" "$BASH_BIN" "$BACKEND_SH" detect 2>&1) || rc=$?
   assert_eq "detect selects herdr when HERDR_ENV=1 and CLI present" "herdr" "$out"
 
   make_shim "$bin_dir" "hc" 'exit 0'
   rc=0
-  out=$(env -i PATH="$bin_dir:/usr/bin:/bin" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
+  out=$(env -i PATH="$bin_dir" HOME="$TMP_ROOT" DELEGATE_CONFIG="$cfg" \
     HC_TERMINAL_ID="fake-hc" HERDR_ENV="1" "$BASH_BIN" "$BACKEND_SH" detect 2>&1) || rc=$?
   assert_eq "detect prefers hc over herdr when both present" "hc" "$out"
 }

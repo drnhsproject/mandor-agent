@@ -1,5 +1,18 @@
 # Changelog of Fixes
 
+### Fix #7 — CI red on Ubuntu since it was added: detect tests saw the host `tmux`
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `tests/test_scripts.sh` |
+| Problem | `ubuntu-latest` failed 2 detect tests (`expected 'shell', got 'tmux'`) on every run to date. |
+| Root cause | `run_detect` kept `/usr/bin:/bin` on `PATH`; Ubuntu runners have `/usr/bin/tmux`, this macOS machine does not. |
+| Fix | `run_detect` uses an isolated `PATH` holding only `bash`, `cat`, `tr`, `awk` and the shims. |
+| Verification | Local `/bin/bash`: `78 passed, 0 failed`. CI result: see the run for this commit. |
+| Lesson | Local green is not CI green; read the CI result after each push. |
+| Log keywords | `run_detect`, `detect fallback`, `ubuntu-latest`, `got 'tmux'` |
+
 ### Fix #6 — Herdr adapter closed the pane that held a startup dialog
 
 | Field | Value |
