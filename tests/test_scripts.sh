@@ -6,6 +6,7 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BACKEND_SH="$REPO_ROOT/skills/mandor-agent/scripts/backend.sh"
 WATCH_SH="$REPO_ROOT/skills/mandor-agent/scripts/watch.sh"
+CLEANUP_SH="$REPO_ROOT/skills/mandor-agent/scripts/cleanup.sh"
 
 PASS=0
 FAIL=0
@@ -455,9 +456,84 @@ fi"
     "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 1 xyz
 }
 
+run_cleanup() {
+  local repo="$TMP_ROOT/cleanup-repo"
+  local state_dir="$TMP_ROOT/cleanup-state"
+  local wt_clean="$TMP_ROOT/cleanup-wt-clean"
+  local wt_dirty="$TMP_ROOT/cleanup-wt-dirty"
+  rm -rf "$repo" "$state_dir" "$wt_clean" "$wt_dirty"
+  mkdir -p "$repo" "$state_dir"
+
+  assert_nonzero "cleanup.sh rejects leading-dash slug" \
+    "$BASH_BIN" "$CLEANUP_SH" --slug "-bad"
+  assert_nonzero "cleanup.sh rejects path traversal slug" \
+    "$BASH_BIN" "$CLEANUP_SH" --slug "../escape"
+
+  git -C "$repo" init -q
+  git -C "$repo" config user.email "test@example.com"
+  git -C "$repo" config user.name "Test"
+  echo "base" > "$repo/file.txt"
+  git -C "$repo" add file.txt
+  git -C "$repo" commit -qm "base"
+
+  git -C "$repo" worktree add -q -b delegate/plan1-t1 "$wt_clean" HEAD
+  git -C "$repo" worktree add -q -b delegate/plan1-t2 "$wt_dirty" HEAD
+  local wt_other="$TMP_ROOT/cleanup-wt-plan10"
+  rm -rf "$wt_other"
+  git -C "$repo" worktree add -q -b delegate/plan10-t1 "$wt_other" HEAD
+  echo "dirty" > "$wt_dirty/untracked.txt"
+  echo "$wt_clean" > "$state_dir/plan1-t1.wt"
+  echo "1:1" > "$state_dir/plan1-t1.hash"
+  echo "$wt_dirty" > "$state_dir/plan1-t2.wt"
+
+  local out
+  out=$(cd "$repo" && DELEGATE_STATE_DIR="$state_dir" "$BASH_BIN" "$CLEANUP_SH" --slug plan1 2>&1)
+  if [ -d "$wt_clean" ] && [ -f "$state_dir/plan1-t1.wt" ] && echo "$out" | grep -q "DRY-RUN" && ! echo "$out" | grep -q "plan10-t1"; then
+    echo "PASS: cleanup.sh defaults to dry-run without deleting or matching plan10"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: cleanup.sh defaults to dry-run without deleting or matching plan10 ($out)" >&2
+    FAIL=$((FAIL + 1))
+  fi
+
+  out=$(cd "$repo" && DELEGATE_STATE_DIR="$state_dir" "$BASH_BIN" "$CLEANUP_SH" --slug plan1 --apply --delete-branches 2>&1)
+  if [ ! -d "$wt_clean" ] && [ ! -e "$state_dir/plan1-t1.wt" ] && [ ! -e "$state_dir/plan1-t1.hash" ]; then
+    echo "PASS: cleanup.sh --apply removes clean worktree and state files"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: cleanup.sh --apply removes clean worktree and state files ($out)" >&2
+    FAIL=$((FAIL + 1))
+  fi
+
+  if [ -d "$wt_dirty" ] && [ -f "$state_dir/plan1-t2.wt" ] && echo "$out" | grep -q "SKIP dirty"; then
+    echo "PASS: cleanup.sh skips dirty worktree without --force"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: cleanup.sh skips dirty worktree without --force ($out)" >&2
+    FAIL=$((FAIL + 1))
+  fi
+
+  if ! git -C "$repo" show-ref --verify --quiet refs/heads/delegate/plan1-t1; then
+    echo "PASS: cleanup.sh --delete-branches deletes merged branch"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: cleanup.sh --delete-branches deletes merged branch" >&2
+    FAIL=$((FAIL + 1))
+  fi
+
+  out=$(cd "$repo" && DELEGATE_STATE_DIR="$state_dir" "$BASH_BIN" "$CLEANUP_SH" --slug plan1 --apply --force 2>&1)
+  if [ ! -d "$wt_dirty" ] && [ ! -e "$state_dir/plan1-t2.wt" ] && [ -d "$wt_other" ]; then
+    echo "PASS: cleanup.sh --force removes dirty worktree and state without touching plan10"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: cleanup.sh --force removes dirty worktree and state without touching plan10 ($out)" >&2
+    FAIL=$((FAIL + 1))
+  fi
+}
+
 groups=("$@")
 if [ "${#groups[@]}" -eq 0 ]; then
-  groups=(detect json shell tmux hc herdr watch)
+  groups=(detect json shell tmux hc herdr watch cleanup)
 fi
 
 for g in "${groups[@]}"; do
@@ -469,6 +545,7 @@ for g in "${groups[@]}"; do
     hc) run_hc ;;
     herdr) run_herdr ;;
     watch) run_watch ;;
+    cleanup) run_cleanup ;;
     *) echo "Unknown test group: $g" >&2; exit 2 ;;
   esac
 done
