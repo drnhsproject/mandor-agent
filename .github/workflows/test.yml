@@ -1,0 +1,23 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: bash -n skills/mandor-agent/scripts/backend.sh skills/mandor-agent/scripts/watch.sh tests/test_scripts.sh
+      - name: Run mock-CLI tests (default bash)
+        run: bash tests/test_scripts.sh
+      - name: Run mock-CLI tests (/bin/bash)
+        if: runner.os == 'macOS'
+        run: /bin/bash tests/test_scripts.sh
