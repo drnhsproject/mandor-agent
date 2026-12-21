@@ -42,7 +42,7 @@ make_shim() {
   chmod +x "$dir/$name"
 }
 
-BASH_BIN=/bin/bash
+BASH_BIN="${BASH_BIN:-/bin/bash}"
 [ -x "$BASH_BIN" ] || BASH_BIN=bash
 
 run_detect() {
@@ -152,6 +152,19 @@ esac'
     "$BASH_BIN" "$BACKEND_SH" status w1 2>&1) || rc=$?
   assert_eq "hc status via sed-only fallback does not treat nested finished as top-level (exit)" "0" "$rc"
   assert_eq "hc status via sed-only fallback parses numeric status_ms" "finished 123" "$out"
+
+  # Reversed key order: nested status object appears before top-level state.
+  make_shim "$sed_bin" "hc" 'printf "{\"status\":{\"state\":\"blocked\",\"status_ms\":456},\"state\":\"running\",\"status_ms\":999}\n"'
+  rc=0
+  out=$(env -i PATH="$sed_bin" HOME="$TMP_ROOT" DELEGATE_BACKEND="hc" \
+    "$BASH_BIN" "$BACKEND_SH" status w1 2>&1) || rc=$?
+  assert_eq "hc status via fallback handles reversed key order (exit)" "0" "$rc"
+  assert_eq "hc status via fallback scopes nested status.state and status_ms" "blocked 456" "$out"
+
+  make_shim "$sed_bin" "herdr" 'printf "{\"agent_status\":\"working\",\"state_change_seq\":42,\"meta\":{\"agent_status\":\"idle\",\"state_change_seq\":99}}\n"'
+  out=$(env -i PATH="$sed_bin" HOME="$TMP_ROOT" DELEGATE_BACKEND="herdr" \
+    "$BASH_BIN" "$BACKEND_SH" status w1 2>&1)
+  assert_eq "herdr status via fallback picks top-level numeric seq over nested duplicate" "working 42" "$out"
 }
 
 run_shell() {
@@ -168,44 +181,96 @@ sleep 5
 
   assert_nonzero "shell_start rejects acceptEdits" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start w-bad1 "$wt" fakeworker -- --permission-mode acceptEdits
+    "$BASH_BIN" "$BACKEND_SH" start w-bad1 "$wt" fakeworker -- --permission-mode acceptEdits
   assert_nonzero "shell_start rejects accept-edits" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start w-bad2 "$wt" fakeworker -- --mode accept-edits
+    "$BASH_BIN" "$BACKEND_SH" start w-bad2 "$wt" fakeworker -- --mode accept-edits
   assert_nonzero "shell_start rejects manual" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start w-bad3 "$wt" fakeworker -- --permission-mode manual
+    "$BASH_BIN" "$BACKEND_SH" start w-bad3 "$wt" fakeworker -- --permission-mode manual
   assert_nonzero "shell_start rejects plan" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start w-bad4 "$wt" fakeworker -- --mode plan
+    "$BASH_BIN" "$BACKEND_SH" start w-bad4 "$wt" fakeworker -- --mode plan
+  assert_nonzero "shell_start rejects --permission-mode=acceptEdits" \
+    env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start w-bad5 "$wt" fakeworker -- --permission-mode=acceptEdits
+  assert_nonzero "shell_start rejects --mode=manual" \
+    env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start w-bad6 "$wt" fakeworker -- --mode=manual
+  assert_nonzero "shell_start rejects --mode=plan" \
+    env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start w-bad7 "$wt" fakeworker -- --mode=plan
   assert_nonzero "shell_start rejects path traversal name" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start "../escape" "$wt" fakeworker
+    "$BASH_BIN" "$BACKEND_SH" start "../escape" "$wt" fakeworker
   assert_nonzero "shell_start rejects dotdot name" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start ".." "$wt" fakeworker
+    "$BASH_BIN" "$BACKEND_SH" start ".." "$wt" fakeworker
+  assert_nonzero "shell_start rejects leading-dash name" \
+    env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start "-bad" "$wt" fakeworker
   assert_nonzero "shell_close rejects path traversal name" \
     env DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" close "../escape"
+    "$BASH_BIN" "$BACKEND_SH" close "../escape"
 
   local out
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" start w-ok "$wt" fakeworker -- --approval-mode write 2>&1)
+    "$BASH_BIN" "$BACKEND_SH" start w-missing "$wt" nonexistent-worker-cli 2>&1)
+  assert_nonzero "shell_prompt fails synchronously when worker binary missing" \
+    env PATH="$bin_dir:/usr/bin:/bin" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" prompt w-missing "Read .delegate/brief.md and do it."
+
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start w-ok "$wt" fakeworker -- --approval-mode write 2>&1)
   assert_eq "shell_start allows omp write mode" "w-ok" "$out"
 
   local rc=0
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" prompt w-ok "Read .delegate/brief.md and do it." 2>&1) || rc=$?
-  assert_eq "shell_prompt runs cleanly under /bin/bash 3.2 (exit)" "0" "$rc"
+    "$BASH_BIN" "$BACKEND_SH" prompt w-ok "Read .delegate/brief.md and do it." 2>&1) || rc=$?
+  assert_eq "shell_prompt runs cleanly under BASH_BIN (exit)" "0" "$rc"
 
   sleep 0.2
   rc=0
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" status w-ok 2>&1) || rc=$?
+    "$BASH_BIN" "$BACKEND_SH" status w-ok 2>&1) || rc=$?
   assert_eq "shell_status returns working 1 while PID alive" "working 1" "$out"
 
   env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" close w-ok >/dev/null 2>&1
+    "$BASH_BIN" "$BACKEND_SH" close w-ok >/dev/null 2>&1
+
+  # Child process cleanup: worker spawns a child; shell_close terminates both.
+  local child_pid_file="$TMP_ROOT/child.pid"
+  cat > "$bin_dir/childworker" <<EOF
+#!/usr/bin/env bash
+sleep 30 &
+echo \$! > "$child_pid_file"
+wait
+EOF
+  chmod +x "$bin_dir/childworker"
+  rm -f "$child_pid_file"
+  env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start w-tree "$wt" childworker >/dev/null
+  env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" prompt w-tree "hi"
+  local i=0
+  while [ ! -s "$child_pid_file" ] && [ "$i" -lt 30 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  local wpid cpid
+  wpid=$(cat "$wt/.delegate/worker.pid" 2>/dev/null || true)
+  cpid=$(cat "$child_pid_file" 2>/dev/null || true)
+  env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=shell DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" close w-tree >/dev/null 2>&1
+  sleep 0.2
+  if [ -n "$wpid" ] && [ -n "$cpid" ] && ! kill -0 "$wpid" 2>/dev/null && ! kill -0 "$cpid" 2>/dev/null; then
+    echo "PASS: shell_close terminates worker and child process group"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: shell_close terminates worker and child process group (wpid=$wpid cpid=$cpid)" >&2
+    [ -n "$cpid" ] && kill "$cpid" 2>/dev/null || true
+    FAIL=$((FAIL + 1))
+  fi
 }
 
 run_tmux() {
@@ -216,8 +281,14 @@ run_tmux() {
   mkdir -p "$bin_dir" "$state_dir"
   echo "frame-1" > "$pane_file"
 
+  local tmux_log="$TMP_ROOT/tmux.log"
+  : > "$tmux_log"
   make_shim "$bin_dir" "tmux" "
+echo \"\$*\" >> \"$tmux_log\"
 case \"\$1\" in
+  has-session) exit 0 ;;
+  new-window) exit 0 ;;
+  set-window-option) exit 0 ;;
   list-panes) echo \"0\" ;;
   capture-pane) cat \"$pane_file\" ;;
   kill-window) exit 0 ;;
@@ -225,24 +296,48 @@ case \"\$1\" in
 esac"
 
   local out
+  assert_nonzero "tmux_start rejects colon in name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" start "bad:name" "$TMP_ROOT" fakeworker
+  assert_nonzero "tmux_prompt rejects colon in name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" prompt "bad:name" "hi"
+  assert_nonzero "tmux_read rejects colon in name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" read "bad:name"
+  assert_nonzero "tmux_keys rejects colon in name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" keys "bad:name" Enter
+
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" status tw1 2>&1)
+    "$BASH_BIN" "$BACKEND_SH" start tw1 "$TMP_ROOT" fakeworker 2>&1)
+  assert_eq "tmux_start returns worker name" "tw1" "$out"
+  if grep -q "set-window-option.*remain-on-exit on" "$tmux_log"; then
+    echo "PASS: tmux_start enables remain-on-exit on"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL: tmux_start enables remain-on-exit on" >&2
+    FAIL=$((FAIL + 1))
+  fi
+
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
+    "$BASH_BIN" "$BACKEND_SH" status tw1 2>&1)
   assert_eq "tmux_status first poll reports working 1" "working 1" "$out"
 
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" status tw1 2>&1)
+    "$BASH_BIN" "$BACKEND_SH" status tw1 2>&1)
   assert_eq "tmux_status unchanged output reports idle 1" "idle 1" "$out"
 
   echo "frame-2" > "$pane_file"
   out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" status tw1 2>&1)
+    "$BASH_BIN" "$BACKEND_SH" status tw1 2>&1)
   assert_eq "tmux_status changed output reports working 1" "working 1" "$out"
 
   env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" close tw1 >/dev/null 2>&1
+    "$BASH_BIN" "$BACKEND_SH" close tw1 >/dev/null 2>&1
   assert_nonzero "tmux_status rejects path traversal name" \
     env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=tmux DELEGATE_STATE_DIR="$state_dir" \
-    /bin/bash "$BACKEND_SH" status "../escape"
+    "$BASH_BIN" "$BACKEND_SH" status "../escape"
   if [ -e "$state_dir/tw1.hash" ]; then
     echo "FAIL: tmux_close removes hash file" >&2
     FAIL=$((FAIL + 1))
@@ -250,6 +345,43 @@ esac"
     echo "PASS: tmux_close removes hash file"
     PASS=$((PASS + 1))
   fi
+}
+
+run_hc() {
+  local bin_dir="$TMP_ROOT/hc-bin"
+  rm -rf "$bin_dir"
+  mkdir -p "$bin_dir"
+  make_shim "$bin_dir" "hc" '
+case "$1" in
+  get)
+    if [ "$2" = "existing" ]; then
+      printf "{\"state\":\"running\",\"status\":{\"state\":\"working\",\"status_ms\":10}}\n"
+      exit 0
+    fi
+    exit 1 ;;
+  run) exit 0 ;;
+  *) exit 1 ;;
+esac'
+  assert_nonzero "hc_start rejects invalid name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=hc \
+    "$BASH_BIN" "$BACKEND_SH" start "bad:name" "$TMP_ROOT" fakeworker
+  assert_nonzero "hc_start rejects duplicate live worker" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=hc \
+    "$BASH_BIN" "$BACKEND_SH" start "existing" "$TMP_ROOT" fakeworker
+  local out
+  out=$(env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=hc \
+    "$BASH_BIN" "$BACKEND_SH" start "fresh-1" "$TMP_ROOT" fakeworker 2>&1)
+  assert_eq "hc_start starts new worker" "fresh-1" "$out"
+}
+
+run_herdr() {
+  local bin_dir="$TMP_ROOT/herdr-bin"
+  rm -rf "$bin_dir"
+  mkdir -p "$bin_dir"
+  make_shim "$bin_dir" "herdr" 'exit 0'
+  assert_nonzero "herdr_start rejects invalid name" \
+    env PATH="$bin_dir:$PATH" DELEGATE_BACKEND=herdr \
+    "$BASH_BIN" "$BACKEND_SH" start "bad:name" "$TMP_ROOT" fakeworker
 }
 
 run_watch() {
@@ -275,40 +407,57 @@ fi"
   echo "working" > "$mode_file"
   echo "READY abc1234" > "$report"
   local out
-  out=$(/bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 5 1 1)
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 1 1)
   assert_eq "watch.sh detects REPORT" "REPORT" "$out"
+
+  # REPORT stability: growing report waits until size stabilizes across two polls
+  printf "READY " > "$report"
+  ("$BASH_BIN" -c "sleep 0.4; printf 'abc1234\n' >> \"$report\"") &
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 1 1)
+  wait || true
+  assert_eq "watch.sh detects REPORT after size stabilizes" "REPORT" "$out"
 
   # BLOCKED case
   rm -f "$report"
   echo "blocked" > "$mode_file"
-  out=$(/bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 5 1 1)
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 1 1)
   assert_eq "watch.sh detects BLOCKED seq" "BLOCKED 7" "$out"
+
+  # SKIP_BLOCKED ignores already-reported seq and hits TIMEOUT
+  out=$(SKIP_BLOCKED=7 "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 1 1 1)
+  assert_eq "watch.sh skips already-reported BLOCKED seq" "TIMEOUT" "$out"
 
   # STUCK case
   echo "idle" > "$mode_file"
-  out=$(/bin/bash "$fake_scripts/watch.sh" a1 "$report" 1 5 1 1)
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 1 5 1 1)
   assert_eq "watch.sh detects STUCK" "STUCK" "$out"
 
   # GONE case
   echo "gone" > "$mode_file"
-  out=$(/bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 10 1 1)
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 10 1 1)
   assert_eq "watch.sh detects GONE" "GONE" "$out"
 
   # TIMEOUT case
   echo "working" > "$mode_file"
-  out=$(/bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 1 1 1)
+  out=$("$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 1 1 1)
   assert_eq "watch.sh detects TIMEOUT" "TIMEOUT" "$out"
 
-  # Invalid poll rejected
+  # Invalid numeric arguments rejected
   assert_nonzero "watch.sh rejects non-positive poll" \
-    /bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 5 0 1
+    "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 0 1
   assert_nonzero "watch.sh rejects multi-zero poll" \
-    /bin/bash "$fake_scripts/watch.sh" a1 "$report" 5 1 00 1
+    "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 1 00 1
+  assert_nonzero "watch.sh rejects non-numeric stuck_s" \
+    "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" abc 5 1 1
+  assert_nonzero "watch.sh rejects non-positive max_s" \
+    "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 0 1 1
+  assert_nonzero "watch.sh rejects non-numeric blocked_s" \
+    "$BASH_BIN" "$fake_scripts/watch.sh" a1 "$report" 5 5 1 xyz
 }
 
 groups=("$@")
 if [ "${#groups[@]}" -eq 0 ]; then
-  groups=(detect json shell tmux watch)
+  groups=(detect json shell tmux hc herdr watch)
 fi
 
 for g in "${groups[@]}"; do
@@ -317,6 +466,8 @@ for g in "${groups[@]}"; do
     json) run_json ;;
     shell) run_shell ;;
     tmux) run_tmux ;;
+    hc) run_hc ;;
+    herdr) run_herdr ;;
     watch) run_watch ;;
     *) echo "Unknown test group: $g" >&2; exit 2 ;;
   esac

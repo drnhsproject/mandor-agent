@@ -46,17 +46,144 @@ else:
       return 0
     fi
   fi
-  # Fallback when neither jq nor python3 is usable.
-  local flat leaf="${key##*.}"
-  flat=$(printf '%s' "$input" | tr -d '\r\n')
-  if [ "$mode" = "num" ]; then
-    printf '%s' "$flat" | sed -n "s/.*\"$leaf\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p"
-  elif [ "$key" = "$leaf" ]; then
-    # Top-level key only: avoid matching a nested key after '{...{'.
-    printf '%s' "$flat" | sed -n "s/^[[:space:]]*{[^{]*\"$leaf\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
-  else
-    printf '%s' "$flat" | sed -n "s/.*\"$leaf\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+  # Fallback when neither jq nor python3 is usable: brace-depth-aware awk for 1- or 2-segment keys.
+  local flat parent='' leaf="${key##*.}"
+  if [ "$key" != "$leaf" ]; then
+    parent="${key%%.*}"
   fi
+  flat=$(printf '%s' "$input" | tr -d '\r\n')
+  printf '%s' "$flat" | awk -v parent="$parent" -v leaf="$leaf" -v mode="$mode" '
+    function skip_ws(s, i, len) {
+      while (i <= len && substr(s, i, 1) ~ /[ \t\r\n]/) i++
+      return i
+    }
+    function read_str(s, i, len,    out, c) {
+      # s[i] must be opening quote
+      i++; out = ""
+      while (i <= len) {
+        c = substr(s, i, 1)
+        if (c == "\\") { out = out substr(s, i + 1, 1); i += 2; continue }
+        if (c == "\"") { return out "\037" (i + 1) }
+        out = out c; i++
+      }
+      return out "\037" (len + 1)
+    }
+    function read_num(s, i, len,    out, c) {
+      out = ""
+      while (i <= len) {
+        c = substr(s, i, 1)
+        if (c ~ /[0-9]/) { out = out c; i++ } else break
+      }
+      return out "\037" i
+    }
+    function scan_obj(s, i, len, target, want_num,    depth, k, res, sep, val, c, in_str, esc) {
+      i = skip_ws(s, i, len)
+      if (substr(s, i, 1) != "{") return ""
+      i++
+      depth = 1
+      while (i <= len && depth > 0) {
+        i = skip_ws(s, i, len)
+        c = substr(s, i, 1)
+        if (c == "}") { depth--; i++; continue }
+        if (c == ",") { i++; continue }
+        if (depth == 1 && c == "\"") {
+          res = read_str(s, i, len); sep = index(res, "\037")
+          k = substr(res, 1, sep - 1); i = substr(res, sep + 1) + 0
+          i = skip_ws(s, i, len)
+          if (substr(s, i, 1) != ":") continue
+          i = skip_ws(s, i + 1, len)
+          c = substr(s, i, 1)
+          if (k == target) {
+            if (want_num) {
+              res = read_num(s, i, len); sep = index(res, "\037")
+              return substr(res, 1, sep - 1)
+            } else if (c == "\"") {
+              res = read_str(s, i, len); sep = index(res, "\037")
+              return substr(res, 1, sep - 1)
+            }
+          }
+          # skip value at depth 1
+          if (c == "\"") {
+            res = read_str(s, i, len); sep = index(res, "\037")
+            i = substr(res, sep + 1) + 0
+          } else if (c == "{" || c == "[") {
+            in_str = 0; esc = 0; sub_d = 1; i++
+            while (i <= len && sub_d > 0) {
+              c = substr(s, i, 1)
+              if (in_str) {
+                if (esc) esc = 0
+                else if (c == "\\") esc = 1
+                else if (c == "\"") in_str = 0
+              } else {
+                if (c == "\"") in_str = 1
+                else if (c == "{" || c == "[") sub_d++
+                else if (c == "}" || c == "]") sub_d--
+              }
+              i++
+            }
+          } else {
+            while (i <= len && substr(s, i, 1) !~ /[,}]/) i++
+          }
+        } else {
+          i++
+        }
+      }
+      return ""
+    }
+    {
+      s = $0; len = length(s)
+      if (parent == "") {
+        val = scan_obj(s, 1, len, leaf, mode == "num")
+        if (val != "") printf "%s", val
+        exit 0
+      }
+      i = skip_ws(s, 1, len)
+      if (substr(s, i, 1) != "{") exit 0
+      i++
+      while (i <= len) {
+        i = skip_ws(s, i, len)
+        c = substr(s, i, 1)
+        if (c == "}" || c == "") exit 0
+        if (c == ",") { i++; continue }
+        if (c == "\"") {
+          res = read_str(s, i, len); sep = index(res, "\037")
+          k = substr(res, 1, sep - 1); i = substr(res, sep + 1) + 0
+          i = skip_ws(s, i, len)
+          if (substr(s, i, 1) != ":") continue
+          i = skip_ws(s, i + 1, len)
+          c = substr(s, i, 1)
+          if (k == parent && c == "{") {
+            val = scan_obj(s, i, len, leaf, mode == "num")
+            if (val != "") printf "%s", val
+            exit 0
+          }
+          if (c == "\"") {
+            res = read_str(s, i, len); sep = index(res, "\037")
+            i = substr(res, sep + 1) + 0
+          } else if (c == "{" || c == "[") {
+            in_str = 0; esc = 0; sub_d = 1; i++
+            while (i <= len && sub_d > 0) {
+              c = substr(s, i, 1)
+              if (in_str) {
+                if (esc) esc = 0
+                else if (c == "\\") esc = 1
+                else if (c == "\"") in_str = 0
+              } else {
+                if (c == "\"") in_str = 1
+                else if (c == "{" || c == "[") sub_d++
+                else if (c == "}" || c == "]") sub_d--
+              }
+              i++
+            }
+          } else {
+            while (i <= len && substr(s, i, 1) !~ /[,}]/) i++
+          }
+        } else {
+          i++
+        }
+      }
+    }
+  '
 }
 
 read_config_backend() {
@@ -122,6 +249,7 @@ herdr_self_id() {
 
 herdr_start() {
   local name=${1:?worker name} cwd=${2:?worktree path} kind=${3:?worker kind}
+  validate_name "$name"
   shift 3
   if [ "${1:-}" = "--" ]; then shift; fi
   local split_out pane_id
@@ -183,8 +311,12 @@ hc_self_id() {
 
 hc_start() {
   local name=${1:?worker name} cwd=${2:?worktree path} kind=${3:?worker kind}
+  validate_name "$name"
   shift 3
   if [ "${1:-}" = "--" ]; then shift; fi
+  if hc_status "$name" >/dev/null 2>&1; then
+    die "hc worker '$name' already exists"
+  fi
   if [ "$#" -gt 0 ]; then
     hc run --bg --name "$name" --cwd "$cwd" "$kind" "$@" >/dev/null \
       || die "hc run failed"
@@ -256,6 +388,7 @@ tmux_self_id() {
 
 tmux_start() {
   local name=${1:?worker name} cwd=${2:?worktree path} kind=${3:?worker kind}
+  validate_name "$name"
   shift 3
   if [ "${1:-}" = "--" ]; then shift; fi
   local sess
@@ -270,11 +403,13 @@ tmux_start() {
     tmux new-window -d -t "$sess" -n "$name" -c "$cwd" "$kind" >/dev/null \
       || die "tmux new-window failed"
   fi
+  tmux set-window-option -t "$sess:$name" remain-on-exit on >/dev/null 2>&1 || true
   echo "$name"
 }
 
 tmux_prompt() {
   local name=${1:?worker name} text=${2:?prompt text} target
+  validate_name "$name"
   target=$(tmux_target "$name")
   tmux send-keys -t "$target" -l -- "$text" || die "tmux send-keys failed"
   tmux send-keys -t "$target" Enter || die "tmux send-keys Enter failed"
@@ -283,7 +418,7 @@ tmux_prompt() {
 validate_name() {
   local name=${1:-}
   case "$name" in
-    ''|.|..|*[!A-Za-z0-9._-]*) die "invalid worker name '$name'" ;;
+    ''|.|..|-*|*[!A-Za-z0-9._-]*) die "invalid worker name '$name'" ;;
   esac
 }
 
@@ -309,11 +444,13 @@ tmux_status() {
 
 tmux_read() {
   local name=${1:?worker name}
+  validate_name "$name"
   tmux capture-pane -p -t "$(tmux_target "$name")"
 }
 
 tmux_keys() {
   local name=${1:?worker name}
+  validate_name "$name"
   shift
   tmux send-keys -t "$(tmux_target "$name")" "$@"
 }
@@ -337,6 +474,16 @@ shell_self_id() {
   echo "shell-$$"
 }
 
+kill_worker_pid() {
+  local pid=${1:-} is_pgroup=${2:-0}
+  [ -n "$pid" ] || return 0
+  if [ "$is_pgroup" = "1" ] && [ "$pid" != "$$" ]; then
+    kill -- "-$pid" >/dev/null 2>&1 || kill "$pid" >/dev/null 2>&1 || true
+  else
+    kill "$pid" >/dev/null 2>&1 || true
+  fi
+}
+
 shell_start() {
   local name=${1:?worker name} cwd=${2:?worktree path} kind=${3:?worker kind}
   validate_name "$name"
@@ -345,7 +492,7 @@ shell_start() {
   local arg
   for arg in "$@"; do
     case "$arg" in
-      acceptEdits|accept-edits|manual|plan)
+      acceptEdits|accept-edits|manual|plan|*=acceptEdits|*=accept-edits|*=manual|*=plan)
         die "headless shell backend requires auto/non-interactive mode; '$arg' is not supported" ;;
     esac
   done
@@ -364,7 +511,9 @@ shell_prompt() {
   [ -f "$wt/.delegate/worker.cmd" ] || die "missing worker.cmd for '$name'"
   if [ -f "$wt/.delegate/worker.pid" ]; then
     old_pid=$(cat "$wt/.delegate/worker.pid" 2>/dev/null || true)
-    [ -n "$old_pid" ] && kill "$old_pid" >/dev/null 2>&1 || true
+    local is_pgroup=0
+    [ -f "$wt/.delegate/worker.pgroup" ] && is_pgroup=1
+    kill_worker_pid "$old_pid" "$is_pgroup"
   fi
   local -a lines=() args=()
   local line
@@ -372,19 +521,33 @@ shell_prompt() {
     lines+=("$line")
   done < "$wt/.delegate/worker.cmd"
   kind="${lines[0]}"
+  command -v "$kind" >/dev/null 2>&1 || die "worker CLI '$kind' is not installed"
   if [ "${#lines[@]}" -gt 1 ]; then
     args=("${lines[@]:1}")
+  fi
+  local -a launcher=()
+  if command -v setsid >/dev/null 2>&1; then
+    launcher=(setsid)
+  elif command -v perl >/dev/null 2>&1; then
+    launcher=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' --)
+  elif command -v python3 >/dev/null 2>&1; then
+    launcher=(python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' --)
+  fi
+  if [ "${#launcher[@]}" -gt 0 ]; then
+    echo "1" > "$wt/.delegate/worker.pgroup"
+  else
+    rm -f "$wt/.delegate/worker.pgroup"
   fi
   if [ "$kind" = "opencode" ]; then
     (
       cd "$wt" || exit 1
-      nohup "$kind" run "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
+      nohup ${launcher[@]+"${launcher[@]}"} "$kind" run "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
       echo $! > "$wt/.delegate/worker.pid"
     )
   else
     (
       cd "$wt" || exit 1
-      nohup "$kind" -p "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
+      nohup ${launcher[@]+"${launcher[@]}"} "$kind" -p "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
       echo $! > "$wt/.delegate/worker.pid"
     )
   fi
@@ -416,7 +579,9 @@ shell_close() {
   wt=$(shell_wt "$name" 2>/dev/null || true)
   if [ -n "$wt" ] && [ -f "$wt/.delegate/worker.pid" ]; then
     pid=$(cat "$wt/.delegate/worker.pid" 2>/dev/null || true)
-    [ -n "$pid" ] && kill "$pid" >/dev/null 2>&1 || true
+    local is_pgroup=0
+    [ -f "$wt/.delegate/worker.pgroup" ] && is_pgroup=1
+    kill_worker_pid "$pid" "$is_pgroup"
   fi
   rm -f "$STATE_DIR/${name}.wt"
 }

@@ -7,10 +7,17 @@
 set -u
 agent=${1:?agent name} report=${2:?report path}
 stuck=${3:-600} max=${4:-3600} poll=${5:-10} blocked_after=${6:-30}
-case "$poll" in
-  ''|*[!0-9]*) echo "watch error: poll_s must be a positive integer" >&2; exit 1 ;;
-esac
-[ "$poll" -gt 0 ] || { echo "watch error: poll_s must be a positive integer" >&2; exit 1; }
+require_pos_int() {
+  local label=$1 val=$2
+  case "$val" in
+    ''|*[!0-9]*) echo "watch error: $label must be a positive integer" >&2; exit 1 ;;
+  esac
+  [ "$val" -gt 0 ] || { echo "watch error: $label must be a positive integer" >&2; exit 1; }
+}
+require_pos_int stuck_s "$stuck"
+require_pos_int max_s "$max"
+require_pos_int poll_s "$poll"
+require_pos_int blocked_s "$blocked_after"
 skip_blocked=${SKIP_BLOCKED:-}
 script_dir=$(cd "$(dirname "$0")" && pwd)
 backend_sh="$script_dir/backend.sh"
