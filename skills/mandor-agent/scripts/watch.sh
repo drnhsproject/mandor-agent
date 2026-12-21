@@ -4,8 +4,13 @@
 # Usage: watch.sh <agent> <report> [stuck_s=600] [max_s=3600] [poll_s=10] [blocked_s=30]
 # A block must last blocked_s: Herdr can mark a working agent blocked for a moment.
 # SKIP_BLOCKED=<seq> ignores the block already reported; a later block has another seq.
+set -u
 agent=${1:?agent name} report=${2:?report path}
 stuck=${3:-600} max=${4:-3600} poll=${5:-10} blocked_after=${6:-30}
+case "$poll" in
+  ''|*[!0-9]*) echo "watch error: poll_s must be a positive integer" >&2; exit 1 ;;
+esac
+[ "$poll" -gt 0 ] || { echo "watch error: poll_s must be a positive integer" >&2; exit 1; }
 skip_blocked=${SKIP_BLOCKED:-}
 script_dir=$(cd "$(dirname "$0")" && pwd)
 backend_sh="$script_dir/backend.sh"
@@ -18,7 +23,7 @@ while :; do
   now=$(date +%s)
   if [ -s "$report" ]; then
     # Unchanged over one poll, so a half-written report is not read.
-    new_size=$(wc -c <"$report")
+    new_size=$(wc -c <"$report" | tr -d '[:space:]')
     [ "$new_size" = "$size" ] && finish REPORT
     size=$new_size
     sleep "$poll"

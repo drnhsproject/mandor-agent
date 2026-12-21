@@ -8,10 +8,60 @@ STATE_DIR="${DELEGATE_STATE_DIR:-${HOME}/.local/state/mandor-agent}"
 
 die() { echo "backend error: $*" >&2; exit 1; }
 
+json_get() {
+  local key=${1:?json key path} mode=${2:-str}
+  local input out
+  input=$(cat)
+  [ -n "$input" ] || return 0
+  if command -v jq >/dev/null 2>&1; then
+    if out=$(printf '%s' "$input" | jq -r --arg p "$key" '
+      ($p | split(".")) as $parts
+      | reduce $parts[] as $k (.; if type == "object" and has($k) then .[$k] else empty end)
+      | if . == null then empty else tostring end
+    ' 2>/dev/null); then
+      printf '%s' "$out"
+      return 0
+    fi
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    if out=$(printf '%s' "$input" | python3 -I -c '
+import json, sys
+try:
+    cur = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for part in sys.argv[1].split("."):
+    if isinstance(cur, dict) and part in cur:
+        cur = cur[part]
+    else:
+        sys.exit(0)
+if cur is None:
+    sys.exit(0)
+if isinstance(cur, bool):
+    print("true" if cur else "false")
+else:
+    print(cur)
+' "$key" 2>/dev/null); then
+      printf '%s' "$out"
+      return 0
+    fi
+  fi
+  # Fallback when neither jq nor python3 is usable.
+  local flat leaf="${key##*.}"
+  flat=$(printf '%s' "$input" | tr -d '\r\n')
+  if [ "$mode" = "num" ]; then
+    printf '%s' "$flat" | sed -n "s/.*\"$leaf\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p"
+  elif [ "$key" = "$leaf" ]; then
+    # Top-level key only: avoid matching a nested key after '{...{'.
+    printf '%s' "$flat" | sed -n "s/^[[:space:]]*{[^{]*\"$leaf\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+  else
+    printf '%s' "$flat" | sed -n "s/.*\"$leaf\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+  fi
+}
+
 read_config_backend() {
   [ -f "$CONFIG_PATH" ] || return 0
-  tr -d '\r\n' < "$CONFIG_PATH" \
-    | sed -n 's/.*"backend"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+  json_get "backend" < "$CONFIG_PATH"
 }
 
 validate_backend() {
@@ -35,11 +85,11 @@ cmd_detect() {
     return 0
   fi
 
-  if [ -n "${HC_TERMINAL_ID:-}" ] || [ -n "${HC_TERMINAL_SOCKET:-}" ]; then
+  if { [ -n "${HC_TERMINAL_ID:-}" ] || [ -n "${HC_TERMINAL_SOCKET:-}" ]; } && command -v hc >/dev/null 2>&1; then
     chosen="hc"
-  elif [ "${HERDR_ENV:-}" = "1" ]; then
+  elif [ "${HERDR_ENV:-}" = "1" ] && command -v herdr >/dev/null 2>&1; then
     chosen="herdr"
-  elif [ -n "${TMUX:-}" ] || command -v tmux >/dev/null 2>&1; then
+  elif command -v tmux >/dev/null 2>&1; then
     chosen="tmux"
   else
     chosen="shell"
@@ -50,11 +100,16 @@ cmd_detect() {
 }
 
 json_str() {
-  sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+  json_get "$1"
 }
 
 json_num() {
-  sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p"
+  local val
+  val=$(json_get "$1" num)
+  case "$val" in
+    ''|*[!0-9]*) return 0 ;;
+    *) echo "$val" ;;
+  esac
 }
 
 herdr_self_id() {
@@ -146,16 +201,17 @@ hc_prompt() {
 }
 
 hc_status() {
-  local name=${1:?worker name} out flat st seq
+  local name=${1:?worker name} out top_state st seq
   out=$(hc get "$name" --json 2>/dev/null) || return 1
-  flat=$(printf '%s' "$out" | tr -d '\r\n')
-  if printf '%s' "$flat" | grep -qE '"state"[[:space:]]*:[[:space:]]*"finished"'; then
+  top_state=$(printf '%s' "$out" | json_get "state")
+  if [ "$top_state" = "finished" ]; then
     return 1
   fi
-  st=$(printf '%s' "$flat" | sed -n 's/.*"status"[[:space:]]*:[[:space:]]*{[^}]*"state"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  st=$(printf '%s' "$out" | json_get "status.state")
   [ -n "$st" ] || st="idle"
-  seq=$(printf '%s' "$flat" | json_num "status_ms")
-  [ -n "$seq" ] || seq=$(printf '%s' "$flat" | json_num "turn")
+  seq=$(printf '%s' "$out" | json_num "status.status_ms")
+  [ -n "$seq" ] || seq=$(printf '%s' "$out" | json_num "status_ms")
+  [ -n "$seq" ] || seq=$(printf '%s' "$out" | json_num "turn")
   echo "$st ${seq:-1}"
 }
 
@@ -224,11 +280,31 @@ tmux_prompt() {
   tmux send-keys -t "$target" Enter || die "tmux send-keys Enter failed"
 }
 
+validate_name() {
+  local name=${1:-}
+  case "$name" in
+    ''|.|..|*[!A-Za-z0-9._-]*) die "invalid worker name '$name'" ;;
+  esac
+}
+
 tmux_status() {
-  local name=${1:?worker name} dead
-  dead=$(tmux list-panes -t "$(tmux_target "$name")" -F '#{pane_dead}' 2>/dev/null | head -n 1) || return 1
+  local name=${1:?worker name} dead target hash_file hash prev=''
+  validate_name "$name"
+  target=$(tmux_target "$name")
+  dead=$(tmux list-panes -t "$target" -F '#{pane_dead}' 2>/dev/null | head -n 1) || return 1
   [ -n "$dead" ] && [ "$dead" != "1" ] || return 1
-  echo "idle 1"
+  mkdir -p "$STATE_DIR"
+  hash_file="$STATE_DIR/${name}.hash"
+  hash=$(tmux capture-pane -p -t "$target" 2>/dev/null | cksum | awk '{print $1":"$2}') || hash=''
+  if [ -f "$hash_file" ]; then
+    prev=$(cat "$hash_file" 2>/dev/null || true)
+  fi
+  if [ -n "$hash" ] && [ "$hash" != "$prev" ]; then
+    printf '%s\n' "$hash" > "$hash_file"
+    echo "working 1"
+  else
+    echo "idle 1"
+  fi
 }
 
 tmux_read() {
@@ -244,11 +320,15 @@ tmux_keys() {
 
 tmux_close() {
   local name=${1:?worker name}
+  validate_name "$name"
+  rm -f "$STATE_DIR/${name}.hash"
   tmux kill-window -t "$(tmux_target "$name")"
 }
 
 shell_wt() {
-  local name=${1:?worker name} f="$STATE_DIR/${1}.wt"
+  local name=${1:?worker name}
+  validate_name "$name"
+  local f="$STATE_DIR/${name}.wt"
   [ -f "$f" ] || return 1
   cat "$f"
 }
@@ -259,13 +339,14 @@ shell_self_id() {
 
 shell_start() {
   local name=${1:?worker name} cwd=${2:?worktree path} kind=${3:?worker kind}
+  validate_name "$name"
   shift 3
   if [ "${1:-}" = "--" ]; then shift; fi
   local arg
   for arg in "$@"; do
     case "$arg" in
-      acceptEdits|accept-edits)
-        die "headless shell backend requires auto/non-interactive mode; accept-edits is not supported" ;;
+      acceptEdits|accept-edits|manual|plan)
+        die "headless shell backend requires auto/non-interactive mode; '$arg' is not supported" ;;
     esac
   done
   mkdir -p "$STATE_DIR" "$cwd/.delegate"
@@ -286,15 +367,26 @@ shell_prompt() {
     [ -n "$old_pid" ] && kill "$old_pid" >/dev/null 2>&1 || true
   fi
   local -a lines=() args=()
-  mapfile -t lines < "$wt/.delegate/worker.cmd"
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    lines+=("$line")
+  done < "$wt/.delegate/worker.cmd"
   kind="${lines[0]}"
   if [ "${#lines[@]}" -gt 1 ]; then
     args=("${lines[@]:1}")
   fi
   if [ "$kind" = "opencode" ]; then
-    (cd "$wt" && nohup "$kind" run "$text" "${args[@]}" >> "$wt/.delegate/worker.log" 2>&1 </dev/null & echo $! > "$wt/.delegate/worker.pid")
+    (
+      cd "$wt" || exit 1
+      nohup "$kind" run "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
+      echo $! > "$wt/.delegate/worker.pid"
+    )
   else
-    (cd "$wt" && nohup "$kind" -p "$text" "${args[@]}" >> "$wt/.delegate/worker.log" 2>&1 </dev/null & echo $! > "$wt/.delegate/worker.pid")
+    (
+      cd "$wt" || exit 1
+      nohup "$kind" -p "$text" ${args[@]+"${args[@]}"} >> "$wt/.delegate/worker.log" 2>&1 </dev/null &
+      echo $! > "$wt/.delegate/worker.pid"
+    )
   fi
 }
 
@@ -304,7 +396,7 @@ shell_status() {
   [ -f "$wt/.delegate/worker.pid" ] || return 1
   pid=$(cat "$wt/.delegate/worker.pid" 2>/dev/null || true)
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-  echo "idle 1"
+  echo "working 1"
 }
 
 shell_read() {
@@ -320,6 +412,7 @@ shell_keys() {
 
 shell_close() {
   local name=${1:?worker name} wt pid
+  validate_name "$name"
   wt=$(shell_wt "$name" 2>/dev/null || true)
   if [ -n "$wt" ] && [ -f "$wt/.delegate/worker.pid" ]; then
     pid=$(cat "$wt/.delegate/worker.pid" 2>/dev/null || true)
