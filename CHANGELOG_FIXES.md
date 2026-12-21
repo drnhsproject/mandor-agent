@@ -1,5 +1,18 @@
 # Changelog of Fixes
 
+### Fix #2 — Review hardening & QA fixes: `validate_name` leading-dash guard, `shell_prompt` process-group cleanup, `json_get` scoped fallback, `watch.sh` arg validation, and CI
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-21 |
+| Files | `skills/mandor-agent/scripts/backend.sh`, `skills/mandor-agent/scripts/watch.sh`, `skills/mandor-agent/SKILL.md`, `config.example.json`, `README.md`, `tests/test_scripts.sh`, `.github/workflows/test.yml` |
+| Problem | `shell_start` accepted `=`-form interactive flags (`--permission-mode=acceptEdits`, `--mode=manual`) and failed silently when worker binaries were missing; `validate_name` was omitted on `herdr_start`/`hc_start`/`tmux_*` and allowed leading dashes (`-bad`); `hc_start` lacked duplicate checks; `tmux_start` omitted `remain-on-exit on`; `json_get` `sed` fallback was greedy for numeric/nested keys; `watch.sh` validated only `poll_s`; child processes spawned by `shell_prompt` survived `shell_close` on macOS without `setsid`; no CI workflow existed. |
+| Root cause | Mode filtering matched exact tokens only; `validate_name` allowed `-*` and was not called across all backends; `sed` regexes lacked brace-depth scoping; macOS non-interactive subshells inherit the caller process group without `setsid`, and `perl` needed `--` before forwarding `-p` to the worker command; `tests/test_scripts.sh` hardcoded `/bin/bash`. |
+| Fix | Added `validate_name` (now rejecting `-*`) to `herdr_start`/`hc_start`/`tmux_*`; added `hc_start` duplicate check and `tmux_start` `remain-on-exit on`; rejected `*=acceptEdits|*=accept-edits|*=manual|*=plan` in `shell_start`; checked `command -v "$kind"` before `nohup`; spawned shell workers in a new session via `setsid`/`perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' --`/`python3 ... --` with `.delegate/worker.pgroup` marker so `kill_worker_pid` terminates the worker process group without requiring `ps`; replaced `sed` JSON fallback with brace-depth-aware POSIX `awk` (`\037` delimiter); added `require_pos_int` in `watch.sh`; normalized `$BASH_BIN` and expanded `tests/test_scripts.sh`; added `.github/workflows/test.yml`; updated `SKILL.md`, `config.example.json`, and `README.md`. |
+| Verification | `review-hardening-and-ci` QA recheck `PASS` (`QA-1` and `QA-2` `FIXED-VERIFIED`); `bash -n` and `/bin/bash -n` passed; mock-CLI suite grew from `36 passed, 0 failed` to `60 passed, 0 failed` on both `/bin/bash` (macOS 3.2) and `bash`; `shell_close` and re-prompt killed both worker and child PIDs (`3923,3929`, `3942,3944`). |
+| Lesson | Reject leading `-*` in CLI-facing identifiers; pass `--` after `perl -e` / `python3 -c` when exec'ing commands that receive flags like `-p`; prefer a `worker.pgroup` marker written after `setsid` over calling `ps` inside restricted sandboxes; use octal `\037` in BSD/macOS `awk` instead of `\x1f`. |
+| Log keywords | `validate_name`, `kill_worker_pid`, `worker.pgroup`, `setsid`, `json_get`, `remain-on-exit`, `require_pos_int`, `BASH_BIN`, `QA-1`, `QA-2`, `review-hardening-and-ci` |
+
 ### Fix #1 — Backend/watch reliability: bash 3.2 crash, JSON parsing, detection fallback, status tracking, and input guards
 
 | Field | Value |

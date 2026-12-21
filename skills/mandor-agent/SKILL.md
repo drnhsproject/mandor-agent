@@ -183,13 +183,15 @@ r=$(bash <skill>/scripts/backend.sh prompt <slug>-t1 "Read .delegate/brief.md an
 bash <skill>/scripts/watch.sh <slug>-t1 "${wt:?}/.delegate/report.md"
 ```
 
+Note: only `herdr` honors `--wait`; on `hc`, `tmux`, and `shell`, `backend.sh prompt` returns immediately and `watch.sh` handles waiting.
+
 `watch.sh` polls in the shell, so waiting costs no tokens. It ends with one line: `REPORT`, `BLOCKED <seq>`,
 `STUCK` (idle for 10 minutes without a report; `BLOCKED` needs a block that lasts 30 seconds), `GONE` (agent not found) or `TIMEOUT` (60 minutes).
 A change of agent state alone does not end it. To wait again without a new prompt, set `wt` again and run
 only the last line.
 
 Record task, agent, model, mode, pane, worktree, branch, `base`, port range, data folder and your own pane id in
-the project's `handoffs/<slug>-delegate.md` (create it), so a later session can resume. On resume, read your
+the project's `.agents/handoffs/<slug>-delegate.md` (or `handoffs/<slug>-delegate.md` if `handoffs/` is git-ignored; create it), so a later session can resume. On resume, read your
 pane id again; if it changed, give each worker the new one in its next prompt.
 With a background wake, a resumed session has no watcher running: start its watcher again for each worker
 still running, with the last line of the Dispatch command, in the background.
@@ -268,7 +270,7 @@ Bring verified work into the user's checkout without committing:
 git diff --binary <base> <sha> | git apply
 ```
 
-A rejected patch: stop and show it; do not force it. After all tasks, run the plan's full verification.
+Before applying, reject any patch that touches `.delegate/`, `.git*`, or introduces a symlink escaping the repository. A rejected patch: stop and show it; do not force it. After all tasks, run the plan's full verification.
 **Close the finished worker** without asking, once the task's Verify passed and its patch applied: check that
 `bash <skill>/scripts/backend.sh status <name>` still shows it live, run `bash <skill>/scripts/backend.sh close <name>`, say which worker/pane you
 closed, and record it in the handoff note with the integrated sha. Keep the pane/worker of a task that is blocked,

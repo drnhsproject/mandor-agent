@@ -42,7 +42,7 @@ cp config.example.json ~/.config/mandor-agent/config.json
 
 Isi per agent: `light`, `normal`, `risky`. Tiap daftar berurutan; kalau model pertama ditolak atau kena limit, dipakai berikutnya. Opsional: isi `"backend": "auto"` (atau paksa `"hc"`, `"herdr"`, `"tmux"`, `"shell"`). Jangan simpan key atau token di file ini. Tanpa file ini, skill bertanya.
 
-Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CLI tersebut (misalnya `agy models`).
+Daftar ini dipakai untuk **Harness lain**, dan modelnya dicek ke daftar model CLI tersebut (misalnya `agy models`). ID model pada `config.example.json` hanya placeholder contoh; ganti dengan ID nyata dari output CLI.
 
 ## Backend yang didukung
 
