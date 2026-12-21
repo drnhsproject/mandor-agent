@@ -51,7 +51,7 @@ Urutan deteksi otomatis saat `"backend": "auto"`:
 | Prioritas | Backend | Keterangan |
 |---|---|---|
 | 1 | `hc` | Herdr UI (`HC_TERMINAL_SOCKET` / sesi aktif) |
-| 2 | `herdr` | Herdr CLI lama (`HERDR_PANE_ID`) |
+| 2 | `herdr` | Herdr CLI lama (`HERDR_ENV=1`) |
 | 3 | `tmux` | Sesi `tmux` aktif, atau sesi `tmux` detached baru jika `tmux` terpasang |
 | 4 | `shell` | Mode headless tanpa pane (wajib mode `auto`, log di `.delegate/worker.log`) |
 
